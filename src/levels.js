@@ -236,15 +236,17 @@ export function buildLevelData(id) {
     return s ? s.top : null;
   };
 
-  // Stair ledges: a one-way step in front of each cliff so the climb reads as
-  // stepping up, and gives a safer foothold. Placed on the lower side.
+  // 112px tier steps are a clean single jump, so no knee-height stub ledges against cliff faces.
+  // Stepping ledges are only added for climbs of 200px or more, spaced away from the wall.
   for (const c of climbs) {
-    if (rand() > actTune.ledgeChance && act === 1) continue;
+    const rise = TIER_TOP[c.from] - TIER_TOP[c.to];
+    if (rise < 200) continue;
     const lowerTop = TIER_TOP[c.from];
-    const w = 120;
-    const x = c.x - w - 6;
+    const w = 130;
+    const gap = 110;
+    const x = c.x - gap - w;
     if (x < 300) continue;
-    const top = lowerTop - 62;
+    const top = lowerTop - 105;
     platforms.push({ x, y: top + 13, w, tier: "step", top });
   }
 
@@ -351,7 +353,7 @@ export function buildLevelData(id) {
       const base = groundTopAt(ax);
       if (base == null) continue;
       const tries = [];
-      for (const up of [96, 120, 150]) {
+      for (const up of [156, 176, 196]) {
         for (const dx of [80, 56, 36]) {
           tries.push({ x: ax, y: base - up + MOVE_H / 2, w: 140, dx, dy: 0, speed: 0.8 + rand() * 0.5, phase: rand() * Math.PI * 2 });
         }

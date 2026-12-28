@@ -70,6 +70,13 @@ export class BootScene extends Phaser.Scene {
     this.load.image("bg_far_spires", "./assets/bg/bg_far_spires.webp");
     this.load.image("bg_mid_ruins", "./assets/bg/bg_mid_ruins.webp");
     this.load.image("ground_tile", "./assets/bg/ground_tile.png");
+    for (let act = 1; act <= 4; act++) {
+      this.load.image(`terrain_act${act}`, `./assets/tiles/terrain_act${act}.png`);
+      this.load.image(`terrain_cap_act${act}`, `./assets/tiles/terrain_cap_act${act}.png`);
+      this.load.image(`ledge_act${act}`, `./assets/tiles/ledge_act${act}.png`);
+      this.load.image(`ledge_step_act${act}`, `./assets/tiles/ledge_act${act}.png`);
+    }
+    this.load.image("mover_platform", "./assets/tiles/mover_platform.png");
 
     // UI buttons
     const uiButtons = [
@@ -309,7 +316,7 @@ export class BootScene extends Phaser.Scene {
     g.generateTexture("fx_portal", 96, 160);
 
     g.destroy();
-    this.createActTerrainTextures();
+    // Painted act terrain is loaded from assets/tiles.
   }
 
   createActTerrainTextures() {

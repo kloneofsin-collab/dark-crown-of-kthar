@@ -228,8 +228,8 @@ export class GameScene extends Phaser.Scene {
     // Elevated static platforms
     for (const p of this.levelData.platforms) {
       const plat = this.platformGroup.create(p.x + p.w / 2, p.y, p.tier === "step" ? `ledge_step_act${this.levelData.act}` : `ledge_act${this.levelData.act}`);
-      plat.setDisplaySize(p.w, 34);
-      plat.y = (p.top ?? (p.y - 13)) + 17;
+      plat.setDisplaySize(p.w, 42);
+      plat.y = (p.top ?? (p.y - 13)) + 21;
       plat.refreshBody();
       plat.body.checkCollision.down = false;
       plat.body.checkCollision.left = false;
@@ -240,7 +240,9 @@ export class GameScene extends Phaser.Scene {
     // Moving platforms
     for (const mp of this.levelData.movingPlatforms) {
       const plat = this.physics.add.image(mp.x, mp.y, "mover_platform");
-      plat.setDisplaySize(mp.w, 26);
+      plat.setDisplaySize(mp.w, 36);
+      plat.body.setSize(mp.w, 22);
+      plat.body.setOffset(0, 2);
       plat.body.setAllowGravity(false);
       plat.body.setImmovable(true);
       plat.body.pushable = false;
