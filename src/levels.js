@@ -236,37 +236,226 @@ export function buildLevelData(id) {
     return s ? s.top : null;
   };
 
-  // 112px tier steps are a clean single jump, so no knee-height stub ledges against cliff faces.
-  // Stepping ledges are only added for climbs of 200px or more, spaced away from the wall.
-  for (const c of climbs) {
-    const rise = TIER_TOP[c.from] - TIER_TOP[c.to];
-    if (rise < 200) continue;
-    const lowerTop = TIER_TOP[c.from];
-    const w = 130;
-    const gap = 110;
-    const x = c.x - gap - w;
-    if (x < 300) continue;
-    const top = lowerTop - 105;
-    platforms.push({ x, y: top + 13, w, tier: "step", top });
+  // Platforming set pieces. Every ledge and mover is a bridge, a lift, or part of a high road.
+  // Combat plateaus stay open: nothing floats over the fighting floor.
+  const SLAB = 42; // drawn slab thickness below the standing surface
+  const UNDER = 122; // clear air under a slab so Zaryn and grunts walk beneath it
+  const MOVER_HALF = 21; // mover sprite is 42px tall, origin centered; body top matches visual top
+
+  function overlaps(a, b) {
+    return a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
+  }
+  function platRect(p) {
+    return { l: p.x, r: p.x + p.w, t: p.top, b: p.top + SLAB };
+  }
+  function moverTop(mp) {
+    return mp.y - MOVER_HALF;
+  }
+  function sweepRect(mp) {
+    const hw = mp.w / 2;
+    return {
+      l: mp.x - mp.dx - hw,
+      r: mp.x + mp.dx + hw,
+      t: moverTop(mp) - mp.dy,
+      b: moverTop(mp) + mp.dy + SLAB,
+    };
+  }
+  function groundAt(x) {
+    return mergedGround.find((g) => x >= g.x && x <= g.x + g.w) || null;
   }
 
-  // Optional floating ledges above plateaus (upper routes / pickups), kept clear of cliff tops.
+  const pits = [];
+  for (let i = 0; i < mergedGround.length - 1; i++) {
+    const a = mergedGround[i];
+    const b = mergedGround[i + 1];
+    const gap = b.x - (a.x + a.w);
+    if (gap > 8) pits.push({ l: a.x + a.w, r: b.x, w: gap, leftTop: a.top, rightTop: b.top, left: a, right: b });
+  }
+
+  const cliffs = [];
+  for (let i = 0; i < mergedGround.length - 1; i++) {
+    const a = mergedGround[i];
+    const b = mergedGround[i + 1];
+    const gap = b.x - (a.x + a.w);
+    if (gap > 4) continue;
+    if (b.tier === a.tier) continue;
+    const wallX = b.x;
+    if (wallX < 980 || wallX > playEnd - 280) continue;
+    cliffs.push({ x: wallX, lower: a.top > b.top ? a : b, upper: a.top > b.top ? b : a, rising: b.tier > a.tier });
+  }
+
+  let movingWanted = spec.moving;
+
+  // Chasm bridges: horizontal movers level with both rims, kept inside the gap.
+  for (const pit of pits) {
+    if (movingWanted <= 0) break;
+    if (pit.w < 100) continue; // short gaps are a clean jump, no bridge slab
+    if (Math.abs(pit.leftTop - pit.rightTop) > 4) continue;
+    const rim = pit.leftTop;
+    const w = Math.max(96, Math.min(148, Math.floor(pit.w - 36)));
+    const room = (pit.w - w) / 2 - 8;
+    const dx = Math.max(6, Math.min(28, Math.floor(room)));
+    const cx = (pit.l + pit.r) / 2;
+    const cand = {
+      x: cx,
+      y: rim + MOVER_HALF,
+      w,
+      dx,
+      dy: 0,
+      speed: 0.7 + rand() * 0.25,
+      phase: rand() * Math.PI * 2,
+      bridge: true,
+      role: "bridge",
+    };
+    movingPlatforms.push(cand);
+    movingWanted--;
+  }
+
+  // If a wide chasm still has no bridge and the quota is used up, add stepping stones across it.
+  for (const pit of pits) {
+    if (pit.w < 150) continue;
+    const bridged = movingPlatforms.some((m) => m.role === "bridge" && m.x > pit.l && m.x < pit.r);
+    if (bridged) continue;
+    const rim = Math.min(pit.leftTop, pit.rightTop);
+    const w = 110;
+    const top = rim - 100;
+    const x = pit.l + pit.w / 2 - w / 2;
+    platforms.push({ x, y: top + 13, w, tier: "step", top, role: "step" });
+  }
+
+  const reserved = []; // x ranges that already host a set piece
+  function rangeFree(l, r, pad = 80) {
+    return !reserved.some((z) => l < z.r + pad && r > z.l - pad);
+  }
+  function reserve(l, r) { reserved.push({ l, r }); }
+  for (const m of movingPlatforms) reserve(m.x - m.w / 2 - m.dx, m.x + m.w / 2 + m.dx);
+  for (const pit of pits) reserve(pit.l - 40, pit.r + 40);
+
+  // Vertical lifts beside rising cliffs: ride from just above the lower floor up to the upper rim.
+  const liftCliffs = cliffs.filter((c) => c.rising && c.lower.w >= 280 && c.upper.w >= 220);
+  const liftBudget = Math.max(0, movingWanted - (movingWanted >= 2 ? 1 : 0));
+  let liftsPlaced = 0;
+  for (const c of liftCliffs) {
+    if (movingWanted <= 0 || liftsPlaced >= liftBudget) break;
+    const w = 128;
+    const gap = 104;
+    const right = c.x - gap;
+    const left = right - w;
+    if (left < c.lower.x + 70) continue;
+    if (!rangeFree(left, right, 60)) continue;
+    const lowTop = c.lower.top - 50; // slab bottom sits just above the lower floor
+    const highTop = c.upper.top; // level with the upper rim so Zaryn steps off
+    const midTop = (lowTop + highTop) / 2;
+    const dy = Math.abs(lowTop - highTop) / 2;
+    const cand = {
+      x: (left + right) / 2,
+      y: midTop + MOVER_HALF,
+      w,
+      dx: 0,
+      dy,
+      speed: 0.65 + rand() * 0.2,
+      phase: rand() * Math.PI * 2,
+      role: "lift",
+      lowTop,
+      highTop,
+    };
+    movingPlatforms.push(cand);
+    reserve(left - 20, c.x + 30);
+    movingWanted--;
+    liftsPlaced++;
+  }
+
+  // High-road stretches: linked ledges high above a combat floor, reconnecting to the next plateau.
+  const highRoadHosts = [];
   for (const s of mergedGround) {
-    if (s.x < 500 || s.x > playEnd - 300 || s.w < 300) continue;
-    if (rand() < 0.5) {
-      const w = Math.floor(150 + rand() * 90);
-      const x = s.x + s.w * 0.5 - w * 0.5;
-      const top = s.top - (118 + Math.floor(rand() * 18));
-      platforms.push({ x, y: top + 13, w, tier: "ledge", top });
-    }
+    const left = Math.max(s.x, 860);
+    const right = Math.min(s.x + s.w, (spec.boss ? playEnd - 40 : playEnd - 120));
+    if (right - left < 400) continue;
+    highRoadHosts.push({ ...s, x: left, w: right - left, top: s.top });
   }
 
-  // Remove ledges that overlap each other.
-  platforms.sort((a, b) => a.x - b.x);
-  for (let i = platforms.length - 1; i > 0; i--) {
-    const a = platforms[i - 1];
-    const b = platforms[i];
-    if (a.x + a.w + 10 > b.x && Math.abs(a.top - b.top) < 40) platforms.splice(i, 1);
+  function placeHighRoad(s, useMover) {
+    const floor = s.top;
+    const top = floor - (UNDER + SLAB); // underside clearance = UNDER
+    const ledgeW = 120;
+    const gap = 124;
+    let count = 3;
+    let total = count * ledgeW + (count - 1) * gap;
+    if (total > s.w - 180) {
+      count = 2;
+      total = count * ledgeW + (count - 1) * gap;
+    }
+    if (total > s.w - 90) return false;
+    let x0 = s.x + (s.w - total) / 2;
+    // Keep the chain off cliff faces at either end of the host segment.
+    const margin = 56;
+    if (x0 < s.x + margin) x0 = s.x + margin;
+    if (x0 + total > s.x + s.w - margin) x0 = s.x + s.w - margin - total;
+    if (x0 < s.x + 40) return false;
+    if (!rangeFree(x0, x0 + total, 12)) return false;
+
+    const pieces = [];
+    for (let i = 0; i < count; i++) {
+      pieces.push({ x: x0 + i * (ledgeW + gap), w: ledgeW, top });
+    }
+    if (useMover && count >= 2) {
+      // Middle or second piece becomes a short horizontal high-road mover.
+      const idx = count === 3 ? 1 : 1;
+      const p = pieces[idx];
+      movingPlatforms.push({
+        x: p.x + p.w / 2,
+        y: top + MOVER_HALF,
+        w: p.w,
+        dx: 18,
+        dy: 0,
+        speed: 0.7 + rand() * 0.2,
+        phase: rand() * Math.PI * 2,
+        role: "highroad",
+      });
+      pieces.splice(idx, 1);
+    }
+    for (const p of pieces) {
+      platforms.push({ x: p.x, y: p.top + 13, w: p.w, tier: "ledge", top: p.top, role: "highroad" });
+      pickups.push({ x: p.x + p.w / 2, y: p.top - 36, kind: rand() < 0.5 ? "health" : "energy" });
+    }
+    reserve(x0, x0 + total);
+    return true;
+  }
+
+  // Spend leftover movers as high-road links, then add static high roads on later combat stretches.
+  for (const s of highRoadHosts) {
+    if (movingWanted <= 0) break;
+    if (placeHighRoad(s, true)) movingWanted--;
+  }
+  let roads = 0;
+  for (const s of highRoadHosts) {
+    if (roads >= 2) break;
+    if (placeHighRoad(s, false)) roads++;
+  }
+
+  // If movers are still owed, add another lift on an unused cliff.
+  for (const c of cliffs) {
+    if (movingWanted <= 0) break;
+    if (!c.rising || c.lower.w < 260) continue;
+    const w = 124;
+    const gap = 108;
+    const right = c.x - gap;
+    const left = right - w;
+    if (left < c.lower.x + 60) continue;
+    if (!rangeFree(left, right, 40)) continue;
+    const lowTop = c.lower.top - 50;
+    const highTop = c.upper.top;
+    movingPlatforms.push({
+      x: (left + right) / 2,
+      y: (lowTop + highTop) / 2 + MOVER_HALF,
+      w, dx: 0, dy: Math.abs(lowTop - highTop) / 2,
+      speed: 0.65 + rand() * 0.2,
+      phase: rand() * Math.PI * 2,
+      role: "lift",
+      lowTop, highTop,
+    });
+    reserve(left - 20, c.x + 30);
+    movingWanted--;
   }
 
   // Checkpoints on solid ground, preferring mid/high plateaus so progress saves after climbs.
@@ -280,101 +469,10 @@ export function buildLevelData(id) {
     if (pick) checkpoints.push({ x: Math.round(pick.x + pick.w / 2), y: pick.top });
   }
 
-  // Pickups above ledges and on some plateaus.
-  for (const p of platforms) {
-    if (rand() < 0.4) pickups.push({ x: p.x + p.w / 2, y: p.top - 34, kind: rand() < 0.45 ? "health" : "energy" });
-  }
   for (const s of mergedGround) {
     if (s.tier > 0 && s.x < playEnd - 200 && rand() < 0.45) {
       pickups.push({ x: s.x + s.w * 0.5, y: s.top - 40, kind: rand() < 0.5 ? "health" : "energy" });
     }
-  }
-
-  // Moving platforms: hover bridges across chasms first, then extra movers in open air.
-  const MOVE_H = 26;
-  const HEADROOM = 118;
-  const CLEAR = 10;
-  function sweepRect(mp) {
-    const hw = mp.w / 2;
-    const hh = MOVE_H / 2;
-    return {
-      l: mp.x - mp.dx - hw - CLEAR,
-      r: mp.x + mp.dx + hw + CLEAR,
-      t: mp.y - mp.dy - hh - HEADROOM,
-      b: mp.y + mp.dy + hh + CLEAR,
-    };
-  }
-  function overlaps(a, b) {
-    return a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
-  }
-  function platRect(p) {
-    return { l: p.x, r: p.x + p.w, t: p.top, b: p.top + 26 };
-  }
-  function groundRects() {
-    return mergedGround.map((g) => ({ l: g.x, r: g.x + g.w, t: g.top, b: 1400 }));
-  }
-  function sweepBlocked(mp) {
-    const sw = sweepRect(mp);
-    for (const g of groundRects()) if (overlaps(sw, g)) return true;
-    for (const p of platforms) {
-      if (overlaps(sw, platRect(p))) return true;
-      // Keep hover platforms from stacking just above or below a static ledge.
-      const pr = platRect(p);
-      const near = {
-        l: sw.l,
-        r: sw.r,
-        t: mp.y - mp.dy - 78,
-        b: mp.y + mp.dy + 92,
-      };
-      if (overlaps(near, pr)) return true;
-    }
-    for (const sp of spikes) {
-      if (overlaps(sw, { l: sp.x - 40, r: sp.x + 40, t: sp.y - 36, b: sp.y + 4 })) return true;
-    }
-    for (const o of movingPlatforms) if (overlaps(sw, sweepRect(o))) return true;
-    if (sw.l < 360 || sw.r > playEnd - 60) return true;
-    if (sw.t < 40) return true;
-    return false;
-  }
-
-  let movingWanted = spec.moving;
-  // Bridge each elevated chasm with a horizontal hover platform level with the ridge.
-  for (const pit of pitZones) {
-    if (movingWanted <= 0) break;
-    const top = TIER_TOP[pit.tier];
-    const cx = pit.x + pit.w / 2;
-    const options = [
-      { x: cx, y: top - 46 + MOVE_H / 2, w: Math.max(120, Math.min(156, pit.w + 10)), dx: Math.min(40, pit.w * 0.2), dy: 0 },
-      { x: cx, y: top - 30 + MOVE_H / 2, w: 120, dx: 24, dy: 0 },
-      { x: cx, y: top - 70 + MOVE_H / 2, w: 120, dx: 0, dy: 30 },
-    ];
-    for (const o of options) {
-      const cand = { ...o, speed: 0.8 + rand() * 0.4, phase: rand() * Math.PI * 2, bridge: true };
-      if (!sweepBlocked(cand)) {
-        movingPlatforms.push(cand);
-        movingWanted--;
-        break;
-      }
-    }
-  }
-
-  for (let i = 0; i < movingWanted; i++) {
-    let placed = null;
-    for (let ax = 900; ax < playEnd - 260 && !placed; ax += 70) {
-      const base = groundTopAt(ax);
-      if (base == null) continue;
-      const tries = [];
-      for (const up of [156, 176, 196]) {
-        for (const dx of [80, 56, 36]) {
-          tries.push({ x: ax, y: base - up + MOVE_H / 2, w: 140, dx, dy: 0, speed: 0.8 + rand() * 0.5, phase: rand() * Math.PI * 2 });
-        }
-        tries.push({ x: ax, y: base - up - 20 + MOVE_H / 2, w: 130, dx: 0, dy: 40, speed: 0.85 + rand() * 0.4, phase: rand() * Math.PI * 2 });
-      }
-      for (const cand of tries) {
-        if (!sweepBlocked(cand)) { placed = cand; break; }
-      }
-    }
-    if (placed) movingPlatforms.push(placed);
   }
 
   // Spikes on solid ground tiers, away from spawn, checkpoints, cliff edges and movers.
@@ -417,9 +515,22 @@ export function buildLevelData(id) {
       });
       return true;
     }
+    let minX = Math.max(s.x + 40, ex - 200);
+    let maxX = Math.min(s.x + s.w - 40, ex + 200);
+    for (const mp of movingPlatforms) {
+      if (mp.role !== "lift") continue;
+      const l = mp.x - mp.w / 2 - 28;
+      const r = mp.x + mp.w / 2 + 28;
+      if (maxX > l && minX < r) {
+        if (ex <= l) maxX = Math.min(maxX, l);
+        else if (ex >= r) minX = Math.max(minX, r);
+        else return false;
+      }
+    }
+    if (maxX - minX < 40) return false;
     enemies.push({
       key: eKey, x: ex, y: s.top,
-      minX: Math.max(s.x + 40, ex - 200), maxX: Math.min(s.x + s.w - 40, ex + 200),
+      minX, maxX,
       surface: "ground", levelScale: 1 + (id - 1) * 0.055,
     });
     return true;
@@ -437,6 +548,14 @@ export function buildLevelData(id) {
     if (checkpoints.some((c) => Math.abs(c.x - ex) < 130)) continue;
     if (spikes.some((sp) => Math.abs(sp.x - ex) < 90)) continue;
     if (enemies.some((e) => Math.abs(e.x - ex) < 170 && Math.abs(e.y - s.top) < 120)) continue;
+    // Lifts drop to just above the lower floor, so keep ground enemies and their patrols out of the lift column.
+    const inLift = movingPlatforms.some((mp) => {
+      if (mp.role !== "lift") return false;
+      const l = mp.x - mp.w / 2 - 36;
+      const r = mp.x + mp.w / 2 + 36;
+      return ex > l && ex < r;
+    });
+    if (inLift) continue;
     if (addGroundEnemy(s, ex)) placedEnemies++;
   }
 
@@ -483,9 +602,11 @@ export function buildLevelData(id) {
 
   if (spec.boss) {
     const arenaStart = playEnd;
-    platforms.push({ x: arenaStart + 110, y: LOW - 155 + 13, w: 180, tier: "ledge", top: LOW - 155 });
-    platforms.push({ x: arenaStart + arenaWidth - 290, y: LOW - 155 + 13, w: 180, tier: "ledge", top: LOW - 155 });
-    pickups.push({ x: arenaStart + 200, y: LOW - 190, kind: "health" });
+    // Boss-arena side ledges: high enough to walk under, and clear of the boss spawn on the right.
+    const bossTop = LOW - 170;
+    platforms.push({ x: arenaStart + 150, y: bossTop + 13, w: 170, tier: "ledge", top: bossTop, role: "boss" });
+    platforms.push({ x: arenaStart + 500, y: bossTop + 13, w: 170, tier: "ledge", top: bossTop, role: "boss" });
+    pickups.push({ x: arenaStart + 235, y: bossTop - 36, kind: "health" });
   }
 
   return {

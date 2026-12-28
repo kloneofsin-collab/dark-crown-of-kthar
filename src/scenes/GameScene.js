@@ -242,7 +242,7 @@ export class GameScene extends Phaser.Scene {
       const plat = this.physics.add.image(mp.x, mp.y, "mover_platform");
       plat.setDisplaySize(mp.w, 42);
       plat.body.setSize(plat.width, 18);
-      plat.body.setOffset(0, 4);
+      plat.body.setOffset(0, 0); // body top matches the painted top of the slab
       plat.body.setAllowGravity(false);
       plat.body.setImmovable(true);
       plat.body.pushable = false;
