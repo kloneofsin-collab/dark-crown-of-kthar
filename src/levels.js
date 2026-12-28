@@ -316,7 +316,18 @@ export function buildLevelData(id) {
   function sweepBlocked(mp) {
     const sw = sweepRect(mp);
     for (const g of groundRects()) if (overlaps(sw, g)) return true;
-    for (const p of platforms) if (overlaps(sw, platRect(p))) return true;
+    for (const p of platforms) {
+      if (overlaps(sw, platRect(p))) return true;
+      // Keep hover platforms from stacking just above or below a static ledge.
+      const pr = platRect(p);
+      const near = {
+        l: sw.l,
+        r: sw.r,
+        t: mp.y - mp.dy - 78,
+        b: mp.y + mp.dy + 92,
+      };
+      if (overlaps(near, pr)) return true;
+    }
     for (const sp of spikes) {
       if (overlaps(sw, { l: sp.x - 40, r: sp.x + 40, t: sp.y - 36, b: sp.y + 4 })) return true;
     }
