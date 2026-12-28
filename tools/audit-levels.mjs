@@ -182,8 +182,11 @@ for (let id = 1; id <= 25; id++) {
       else {
         const lowTop = moverTop(mp) + mp.dy;
         const highTop = moverTop(mp) - mp.dy;
-        if (g.top - lowTop < 36) issues.push(`lift MP#${i} lowest top only ${Math.round(g.top - lowTop)} above floor`);
-        const upper = d.groundSegments.find((s) => Math.abs(s.top - highTop) <= 4 && (Math.abs(s.x - (mp.x + mp.w / 2)) < 180 || Math.abs(s.x + s.w - (mp.x - mp.w / 2)) < 180));
+        const board = g.top - lowTop;
+        if (board < 34 || board > 50) issues.push(`lift MP#${i} boarding height ${Math.round(board)} is not the lower-floor step-on (slab resting on the floor)`);
+        const rise = g.top - highTop;
+        if (rise < 200) issues.push(`lift MP#${i} serves a ${Math.round(rise)}px step, not a sheer ~224px cliff`);
+        const upper = d.groundSegments.find((s) => Math.abs(s.top - highTop) <= 4 && (Math.abs(s.x - (mp.x + mp.w / 2)) < 220 || Math.abs(s.x + s.w - (mp.x - mp.w / 2)) < 220));
         if (!upper) issues.push(`lift MP#${i} high point ${Math.round(highTop)} is not level with a nearby plateau`);
       }
       for (const e of d.enemies) {
@@ -234,6 +237,21 @@ for (let id = 1; id <= 25; id++) {
         issues.push(`boss arena ledge overlaps boss spawn at x=${Math.round(p.x)}`);
       }
     }
+  }
+
+  // High-road pieces must form linked chains of 2-3, never a lone floating bar.
+  const hr = [];
+  for (const p of d.platforms) if (p.role === "highroad") hr.push({ l: p.x, r: p.x + p.w, top: p.top });
+  for (const m of d.movingPlatforms) if (m.role === "highroad") hr.push({ l: m.x - m.w / 2, r: m.x + m.w / 2, top: moverTop(m) });
+  hr.sort((a, b) => a.l - b.l);
+  const chains = [];
+  for (const p of hr) {
+    const c = chains[chains.length - 1];
+    if (c && p.l - c.r < 230 && Math.abs(p.top - c.top) < 8) { c.n++; c.r = Math.max(c.r, p.r); }
+    else chains.push({ n: 1, l: p.l, r: p.r, top: p.top });
+  }
+  for (const c of chains) {
+    if (c.n < 2) issues.push(`lone high-road piece at x=${Math.round(c.l)}`);
   }
 
   total += issues.length;

@@ -135,6 +135,26 @@ export function buildLevelData(id) {
     groundSegments.push(seg(cursor, lowLen, 0));
     cursor += lowLen;
 
+    // Sheer lift cliff: valley floor straight up to the high ridge (224px).
+    // A vertical lift belongs here; the 112px stepped climbs stay open jumps.
+    if (motif % 2 === 1 && cursor > 860 && cursor < playEnd - 1900) {
+      const pad = Math.floor(380 + rand() * 60);
+      groundSegments.push(seg(cursor, pad, 0));
+      cursor += pad;
+      const highStart = cursor;
+      const highLen = Math.floor(360 + rand() * 140);
+      groundSegments.push(seg(cursor, highLen, 2));
+      climbs.push({ x: highStart, from: 0, to: 2 });
+      cursor += highLen;
+      const midDown = Math.floor(260 + rand() * 120);
+      groundSegments.push(seg(cursor, midDown, 1));
+      cursor += midDown;
+      const lowDown = Math.floor(280 + rand() * 120);
+      groundSegments.push(seg(cursor, lowDown, 0));
+      cursor += lowDown;
+      continue;
+    }
+
     // climb: low -> mid plateau
     const midLen = Math.floor(pMin + rand() * (pMax - pMin));
     const midStart = cursor;
@@ -280,7 +300,7 @@ export function buildLevelData(id) {
     if (gap > 4) continue;
     if (b.tier === a.tier) continue;
     const wallX = b.x;
-    if (wallX < 980 || wallX > playEnd - 280) continue;
+    if (wallX < 780 || wallX > playEnd - 280) continue;
     cliffs.push({ x: wallX, lower: a.top > b.top ? a : b, upper: a.top > b.top ? b : a, rising: b.tier > a.tier });
   }
 
@@ -331,19 +351,19 @@ export function buildLevelData(id) {
   for (const m of movingPlatforms) reserve(m.x - m.w / 2 - m.dx, m.x + m.w / 2 + m.dx);
   for (const pit of pits) reserve(pit.l - 40, pit.r + 40);
 
-  // Vertical lifts beside rising cliffs: ride from just above the lower floor up to the upper rim.
-  const liftCliffs = cliffs.filter((c) => c.rising && c.lower.w >= 280 && c.upper.w >= 220);
+  // Vertical lifts beside sheer rising cliffs (~224px): slab rests at the lower floor and rises to the upper rim.
+  const liftCliffs = cliffs.filter((c) => c.rising && (c.lower.top - c.upper.top) >= 200 && c.lower.w >= 300 && c.upper.w >= 220);
   const liftBudget = Math.max(0, movingWanted - (movingWanted >= 2 ? 1 : 0));
   let liftsPlaced = 0;
   for (const c of liftCliffs) {
     if (movingWanted <= 0 || liftsPlaced >= liftBudget) break;
     const w = 128;
-    const gap = 104;
+    const gap = 48;
     const right = c.x - gap;
     const left = right - w;
     if (left < c.lower.x + 70) continue;
     if (!rangeFree(left, right, 60)) continue;
-    const lowTop = c.lower.top - 50; // slab bottom sits just above the lower floor
+    const lowTop = c.lower.top - SLAB; // slab bottom rests on the lower floor so Zaryn steps on
     const highTop = c.upper.top; // level with the upper rim so Zaryn steps off
     const midTop = (lowTop + highTop) / 2;
     const dy = Math.abs(lowTop - highTop) / 2;
@@ -369,8 +389,8 @@ export function buildLevelData(id) {
   const highRoadHosts = [];
   for (const s of mergedGround) {
     const left = Math.max(s.x, 860);
-    const right = Math.min(s.x + s.w, (spec.boss ? playEnd - 40 : playEnd - 120));
-    if (right - left < 400) continue;
+    const right = Math.min(s.x + s.w, playEnd - 48);
+    if (right - left < 360) continue;
     highRoadHosts.push({ ...s, x: left, w: right - left, top: s.top });
   }
 
@@ -436,14 +456,14 @@ export function buildLevelData(id) {
   // If movers are still owed, add another lift on an unused cliff.
   for (const c of cliffs) {
     if (movingWanted <= 0) break;
-    if (!c.rising || c.lower.w < 260) continue;
+    if (!c.rising || (c.lower.top - c.upper.top) < 200 || c.lower.w < 300) continue;
     const w = 124;
-    const gap = 108;
+    const gap = 48;
     const right = c.x - gap;
     const left = right - w;
     if (left < c.lower.x + 60) continue;
     if (!rangeFree(left, right, 40)) continue;
-    const lowTop = c.lower.top - 50;
+    const lowTop = c.lower.top - SLAB;
     const highTop = c.upper.top;
     movingPlatforms.push({
       x: (left + right) / 2,
@@ -456,6 +476,47 @@ export function buildLevelData(id) {
     });
     reserve(left - 20, c.x + 30);
     movingWanted--;
+  }
+
+  // If a mover is still owed, build another linked high road on a free stretch of a long floor.
+  function placeHighRoadAt(s, x0, useMover) {
+    const floor = s.top;
+    const top = floor - (UNDER + SLAB);
+    const ledgeW = 120;
+    const gap = 124;
+    const count = 2;
+    const total = count * ledgeW + (count - 1) * gap;
+    if (x0 < s.x + 40 || x0 + total > s.x + s.w - 40) return false;
+    if (!rangeFree(x0, x0 + total, 12)) return false;
+    const pieces = [];
+    for (let i = 0; i < count; i++) pieces.push({ x: x0 + i * (ledgeW + gap), w: ledgeW, top });
+    if (useMover) {
+      const p = pieces[1];
+      movingPlatforms.push({
+        x: p.x + p.w / 2,
+        y: top + MOVER_HALF,
+        w: p.w,
+        dx: 18,
+        dy: 0,
+        speed: 0.7 + rand() * 0.2,
+        phase: rand() * Math.PI * 2,
+        role: "highroad",
+      });
+      pieces.splice(1, 1);
+    }
+    for (const p of pieces) {
+      platforms.push({ x: p.x, y: p.top + 13, w: p.w, tier: "ledge", top: p.top, role: "highroad" });
+      pickups.push({ x: p.x + p.w / 2, y: p.top - 36, kind: rand() < 0.5 ? "health" : "energy" });
+    }
+    reserve(x0, x0 + total);
+    return true;
+  }
+  for (const s of highRoadHosts) {
+    if (movingWanted <= 0) break;
+    const total = 120 * 2 + 124;
+    for (let x0 = s.x + 48; x0 + total <= s.x + s.w - 48 && movingWanted > 0; x0 += 40) {
+      if (placeHighRoadAt(s, x0, true)) { movingWanted--; break; }
+    }
   }
 
   // Checkpoints on solid ground, preferring mid/high plateaus so progress saves after climbs.
@@ -484,6 +545,14 @@ export function buildLevelData(id) {
     if (!s || s.w < 340) continue;
     const sx = Math.floor(s.x + 130 + rand() * (s.w - 260));
     if (sx < 640 || sx > playEnd - 220) continue;
+    const nearPitLip = mergedGround.some((g, gi) => {
+      const n = mergedGround[gi + 1];
+      if (!n) return false;
+      const gap = n.x - (g.x + g.w);
+      if (gap <= 8) return false;
+      return Math.abs(sx - (g.x + g.w)) < 190 || Math.abs(sx - n.x) < 190;
+    });
+    if (nearPitLip) continue;
     if (checkpoints.some((c) => Math.abs(c.x - sx) < 160)) continue;
     if (spikes.some((sp) => Math.abs(sp.x - sx) < 220)) continue;
     if (movingPlatforms.some((mp) => { const sw = sweepRect(mp); return sx > sw.l - 20 && sx < sw.r + 20; })) continue;
