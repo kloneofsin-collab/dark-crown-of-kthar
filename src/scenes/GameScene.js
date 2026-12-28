@@ -240,9 +240,9 @@ export class GameScene extends Phaser.Scene {
     // Moving platforms
     for (const mp of this.levelData.movingPlatforms) {
       const plat = this.physics.add.image(mp.x, mp.y, "mover_platform");
-      plat.setDisplaySize(mp.w, 36);
-      plat.body.setSize(mp.w, 22);
-      plat.body.setOffset(0, 2);
+      plat.setDisplaySize(mp.w, 42);
+      plat.body.setSize(plat.width, 18);
+      plat.body.setOffset(0, 4);
       plat.body.setAllowGravity(false);
       plat.body.setImmovable(true);
       plat.body.pushable = false;
