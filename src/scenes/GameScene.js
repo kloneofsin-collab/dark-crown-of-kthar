@@ -201,20 +201,35 @@ export class GameScene extends Phaser.Scene {
 
     const gy = this.levelData.groundY;
 
-    // Ground segments (deep visual fill so portrait mode has obsidian earth all the way down)
+    // Tiered ground plateaus: solid blocks from each tier's top down past the bottom of the screen.
+    const act = this.levelData.act;
+    const terrainKey = `terrain_act${act}`;
+    const capKey = `terrain_cap_act${act}`;
     for (const seg of this.levelData.groundSegments) {
-      this.add.tileSprite(seg.x + seg.w / 2, gy + 260, seg.w, 520, "ground_tile").setDepth(2);
-      this.add.rectangle(seg.x + seg.w / 2, gy + 2, seg.w, 4, 0x8c1b29, 0.75).setDepth(3);
+      const top = seg.top ?? gy;
+      const depth = 1300 - top;
+      this.add.tileSprite(seg.x + seg.w / 2, top + depth / 2, seg.w, depth, terrainKey).setDepth(2);
+      this.add.tileSprite(seg.x + seg.w / 2, top + 14, seg.w, 28, capKey).setDepth(3);
+      // Cliff faces on exposed sides
+      const leftNeighbor = this.levelData.groundSegments.find((o) => Math.abs(o.x + o.w - seg.x) < 3);
+      const rightNeighbor = this.levelData.groundSegments.find((o) => Math.abs(o.x - (seg.x + seg.w)) < 3);
+      if (!leftNeighbor || (leftNeighbor.top ?? gy) > top) {
+        this.add.rectangle(seg.x + 3, top + depth / 2, 6, depth, 0x000000, 0.35).setDepth(3);
+      }
+      if (!rightNeighbor || (rightNeighbor.top ?? gy) > top) {
+        this.add.rectangle(seg.x + seg.w - 3, top + depth / 2, 6, depth, 0x000000, 0.35).setDepth(3);
+      }
 
-      const zone = this.add.zone(seg.x + seg.w / 2, gy + 54, seg.w, 108);
+      const zone = this.add.zone(seg.x + seg.w / 2, top + 450, seg.w, 900);
       this.physics.add.existing(zone, true);
       this.groundGroup.add(zone);
     }
 
     // Elevated static platforms
     for (const p of this.levelData.platforms) {
-      const plat = this.platformGroup.create(p.x + p.w / 2, p.y, "fx_platform");
-      plat.setDisplaySize(p.w, 26);
+      const plat = this.platformGroup.create(p.x + p.w / 2, p.y, p.tier === "step" ? `ledge_step_act${this.levelData.act}` : `ledge_act${this.levelData.act}`);
+      plat.setDisplaySize(p.w, 34);
+      plat.y = (p.top ?? (p.y - 13)) + 17;
       plat.refreshBody();
       plat.body.checkCollision.down = false;
       plat.body.checkCollision.left = false;
@@ -224,8 +239,8 @@ export class GameScene extends Phaser.Scene {
 
     // Moving platforms
     for (const mp of this.levelData.movingPlatforms) {
-      const plat = this.physics.add.image(mp.x, mp.y, "fx_platform");
-      plat.setDisplaySize(mp.w, 24);
+      const plat = this.physics.add.image(mp.x, mp.y, "mover_platform");
+      plat.setDisplaySize(mp.w, 26);
       plat.body.setAllowGravity(false);
       plat.body.setImmovable(true);
       plat.body.pushable = false;
@@ -399,7 +414,7 @@ export class GameScene extends Phaser.Scene {
       shrine.setData("activated", true);
       shrine.setTexture("fx_checkpoint_on");
       this.respawnX = shrine.x;
-      this.respawnY = this.levelData.groundY - 40;
+      this.respawnY = shrine.y + 42 - 40;
       this.playerStats.hp = Math.min(this.playerStats.maxHp, this.playerStats.hp + 35);
       this.playerStats.energy = this.playerStats.maxEnergy;
       this.score += 200;
@@ -617,6 +632,12 @@ export class GameScene extends Phaser.Scene {
       if (!st.wasOnFloor && body.velocity.y >= 0) {
         st.landAnimTimer = 0.11;
         this.spawnDust(this.player.x, this.player.y - 4, 7, 95);
+        const rider = this.movingPlatforms.find((mp) => mp.getData("cfg")?.rider);
+        if (rider) {
+          rider.setTint(0xbff7ff);
+          this.tweens.add({ targets: rider, scaleY: rider.scaleY * 0.82, duration: 70, yoyo: true, onComplete: () => rider.clearTint() });
+          this.burstParticles(this.player.x, this.player.y - 2, 0x7df0ff, 6);
+        }
       }
       st.coyoteTimer = 0.12;
       st.jumpsLeft = 2;
@@ -861,7 +882,7 @@ export class GameScene extends Phaser.Scene {
     const feet = enemy.body.bottom;
     const x = enemy.x;
     for (const seg of this.levelData.groundSegments) {
-      if (x >= seg.x - 4 && x <= seg.x + seg.w + 4 && Math.abs(feet - this.levelData.groundY) < 28) {
+      if (x >= seg.x - 4 && x <= seg.x + seg.w + 4 && Math.abs(feet - (seg.top ?? this.levelData.groundY)) < 28) {
         return { minX: seg.x + 22, maxX: seg.x + seg.w - 22 };
       }
     }

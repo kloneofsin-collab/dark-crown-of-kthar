@@ -309,5 +309,148 @@ export class BootScene extends Phaser.Scene {
     g.generateTexture("fx_portal", 96, 160);
 
     g.destroy();
+    this.createActTerrainTextures();
+  }
+
+  createActTerrainTextures() {
+    const palettes = {
+      1: { base: "#1a1014", dark: "#0d0709", mid: "#2a171c", accent: "#d3263a", glow: "#ff4d5e", cap: "#4a2a30", rim: "#ff6b78", style: "basalt" },
+      2: { base: "#140c12", dark: "#080406", mid: "#241018", accent: "#b01838", glow: "#ff2f55", cap: "#3a1c28", rim: "#ff5a78", style: "crystal" },
+      3: { base: "#12141a", dark: "#07080c", mid: "#22262f", accent: "#c9d0da", glow: "#ff3348", cap: "#3a404c", rim: "#e8eef6", style: "steel" },
+      4: { base: "#161018", dark: "#08060a", mid: "#2a2230", accent: "#d8dde6", glow: "#ff2a4b", cap: "#4a4050", rim: "#f4f0f6", style: "marble" },
+    };
+
+    for (let act = 1; act <= 4; act++) {
+      const p = palettes[act];
+      const tex = this.textures.createCanvas(`terrain_act${act}`, 128, 128);
+      const ctx = tex.getContext();
+      ctx.fillStyle = p.base;
+      ctx.fillRect(0, 0, 128, 128);
+      // strata bands
+      for (let y = 0; y < 128; y += 16) {
+        ctx.fillStyle = y % 32 === 0 ? p.mid : p.dark;
+        ctx.globalAlpha = 0.55;
+        ctx.fillRect(0, y, 128, 7);
+      }
+      ctx.globalAlpha = 1;
+      if (p.style === "basalt") {
+        ctx.strokeStyle = p.accent;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(18, 0); ctx.lineTo(28, 40); ctx.lineTo(16, 78); ctx.lineTo(30, 128);
+        ctx.moveTo(86, 0); ctx.lineTo(74, 46); ctx.lineTo(92, 90); ctx.lineTo(80, 128);
+        ctx.stroke();
+        ctx.fillStyle = p.glow;
+        ctx.globalAlpha = 0.35;
+        ctx.fillRect(26, 36, 3, 28);
+        ctx.globalAlpha = 1;
+      } else if (p.style === "crystal") {
+        ctx.fillStyle = p.glow;
+        for (const [x, y] of [[24, 30], [70, 18], [96, 70], [40, 96]]) {
+          ctx.beginPath();
+          ctx.moveTo(x, y - 10);
+          ctx.lineTo(x + 7, y);
+          ctx.lineTo(x, y + 12);
+          ctx.lineTo(x - 7, y);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else if (p.style === "steel") {
+        ctx.fillStyle = p.accent;
+        for (let y = 12; y < 128; y += 28) {
+          for (let x = 12; x < 128; x += 32) {
+            ctx.beginPath();
+            ctx.arc(x, y, 2.4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.strokeStyle = p.glow;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(8, 8, 112, 112);
+      } else {
+        ctx.strokeStyle = p.accent;
+        ctx.globalAlpha = 0.45;
+        ctx.lineWidth = 1;
+        for (let i = 0; i < 6; i++) {
+          ctx.beginPath();
+          ctx.moveTo(0, 20 + i * 18);
+          ctx.bezierCurveTo(40, 10 + i * 18, 80, 32 + i * 18, 128, 18 + i * 18);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = p.glow;
+        ctx.fillRect(60, 0, 6, 128);
+      }
+      tex.refresh();
+
+      const cap = this.textures.createCanvas(`terrain_cap_act${act}`, 128, 28);
+      const c = cap.getContext();
+      c.fillStyle = p.cap;
+      c.fillRect(0, 0, 128, 28);
+      c.fillStyle = p.rim;
+      c.fillRect(0, 0, 128, 5);
+      c.fillStyle = p.glow;
+      c.globalAlpha = 0.8;
+      c.fillRect(0, 5, 128, 2);
+      c.globalAlpha = 1;
+      c.fillStyle = p.dark;
+      c.fillRect(0, 24, 128, 4);
+      if (p.style === "steel" || p.style === "marble") {
+        c.fillStyle = p.accent;
+        for (let x = 10; x < 128; x += 24) c.fillRect(x, 12, 8, 3);
+      }
+      cap.refresh();
+
+      this.makeLedgeTexture(`ledge_act${act}`, p, false);
+      this.makeLedgeTexture(`ledge_step_act${act}`, p, true);
+    }
+
+    const mv = this.textures.createCanvas("mover_platform", 160, 26);
+    const m = mv.getContext();
+    m.fillStyle = "#141820";
+    m.fillRect(0, 4, 160, 16);
+    m.fillStyle = "#2c3444";
+    m.fillRect(0, 4, 160, 6);
+    m.fillStyle = "#7df0ff";
+    m.fillRect(0, 3, 160, 3);
+    m.fillStyle = "#ff3b55";
+    m.fillRect(6, 18, 148, 3);
+    m.fillStyle = "rgba(80, 230, 255, 0.55)";
+    m.beginPath();
+    m.moveTo(50, 21); m.lineTo(80, 26); m.lineTo(110, 21);
+    m.closePath();
+    m.fill();
+    m.fillStyle = "#d7dee8";
+    m.fillRect(4, 8, 4, 8);
+    m.fillRect(152, 8, 4, 8);
+    mv.refresh();
+  }
+
+  makeLedgeTexture(key, p, step) {
+    const t = this.textures.createCanvas(key, 160, 34);
+    const c = t.getContext();
+    c.fillStyle = p.dark;
+    c.fillRect(0, 6, 160, 22);
+    c.fillStyle = p.mid;
+    c.fillRect(4, 8, 152, 16);
+    c.fillStyle = p.rim;
+    c.fillRect(0, 2, 160, 6);
+    c.fillStyle = p.glow;
+    c.fillRect(0, 7, 160, 2);
+    // underside brackets
+    c.fillStyle = p.cap;
+    for (let x = 14; x < 150; x += 32) {
+      c.beginPath();
+      c.moveTo(x, 26);
+      c.lineTo(x + 10, 26);
+      c.lineTo(x + 5, 34);
+      c.closePath();
+      c.fill();
+    }
+    if (step) {
+      c.fillStyle = p.accent;
+      c.fillRect(0, 12, 160, 2);
+    }
+    t.refresh();
   }
 }

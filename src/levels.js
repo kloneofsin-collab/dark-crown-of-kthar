@@ -87,48 +87,24 @@ export function getAllLevelMetas() {
 export function buildLevelData(id) {
   const spec = getLevelMeta(id);
   const rand = makeRng(id * 9973 + 1337);
-  const GROUND_Y = 620;
+  const LOW = 640;
+  const STEP = 112; // one tier up; single jump reaches ~150
+  const TIER_TOP = [LOW, LOW - STEP, LOW - STEP * 2];
+  const GROUND_Y = LOW;
   const arenaWidth = spec.boss ? 1120 : 520;
   const playEnd = spec.length - arenaWidth;
+  const act = spec.act;
 
-  // Build ground segments with jumpable pits
+  // Act pacing: how often motifs appear and how wide plateaus are.
+  const actTune = {
+    1: { chasmChance: 0.35, highChance: 0.55, plateau: [420, 620], ledgeChance: 0.45 },
+    2: { chasmChance: 0.7, highChance: 0.75, plateau: [320, 500], ledgeChance: 0.8 },
+    3: { chasmChance: 0.5, highChance: 0.85, plateau: [300, 460], ledgeChance: 0.7 },
+    4: { chasmChance: 0.55, highChance: 0.9, plateau: [340, 520], ledgeChance: 0.75 },
+  }[act];
+
   const groundSegments = [];
   const pitZones = [];
-  let cursor = 0;
-
-  // Safe starting runway
-  const startLen = 780;
-  groundSegments.push({ x: 0, w: startLen });
-  cursor = startLen;
-
-  const pitCount = spec.pits;
-  const usable = Math.max(1200, playEnd - startLen - 400);
-  const step = usable / Math.max(1, pitCount + 1);
-
-  for (let i = 0; i < pitCount; i++) {
-    const segLen = Math.floor(step * (0.62 + rand() * 0.45));
-    const pitW = Math.floor(135 + rand() * Math.min(95, 45 + id * 2.2)); // Always clearable with double jump
-    if (cursor + segLen + pitW < playEnd - 240) {
-      groundSegments.push({ x: cursor, w: segLen });
-      pitZones.push({ x: cursor + segLen, w: pitW });
-      cursor += segLen + pitW;
-    }
-  }
-  // Remaining ground through boss arena / end portal
-  groundSegments.push({ x: cursor, w: spec.length - cursor + 200 });
-
-  // Merge adjacent segments if touching
-  const mergedGround = [];
-  for (const seg of groundSegments) {
-    const prev = mergedGround[mergedGround.length - 1];
-    if (prev && prev.x + prev.w >= seg.x - 2) {
-      prev.w = Math.max(prev.w, seg.x + seg.w - prev.x);
-    } else {
-      mergedGround.push({ ...seg });
-    }
-  }
-
-  // Elevated platforms (hand-tuned height tiers reachable by jump/double-jump)
   const platforms = [];
   const movingPlatforms = [];
   const pickups = [];
@@ -136,83 +112,186 @@ export function buildLevelData(id) {
   const checkpoints = [];
   const enemies = [];
   const rockZones = [];
+  const climbs = [];
 
-  // Place 2 checkpoints on long levels (around 36% and 70% of playEnd)
+  const seg = (x, w, tier) => ({ x, w, tier, top: TIER_TOP[tier] });
+
+  // Safe starting runway on the valley floor.
+  let cursor = 0;
+  groundSegments.push(seg(0, 760, 0));
+  cursor = 760;
+
+  const pitW = () => Math.floor(120 + rand() * Math.min(80, 40 + id * 1.8));
+
+  // Motifs repeat until the arena / end stretch.
+  let motif = 0;
+  while (cursor < playEnd - 1500) {
+    motif++;
+    const wantHigh = rand() < actTune.highChance || motif % 2 === 0;
+    const [pMin, pMax] = actTune.plateau;
+
+    // low approach
+    const lowLen = Math.floor(240 + rand() * 200);
+    groundSegments.push(seg(cursor, lowLen, 0));
+    cursor += lowLen;
+
+    // climb: low -> mid plateau
+    const midLen = Math.floor(pMin + rand() * (pMax - pMin));
+    const midStart = cursor;
+    groundSegments.push(seg(cursor, midLen, 1));
+    cursor += midLen;
+    climbs.push({ x: midStart, from: 0, to: 1 });
+
+    if (wantHigh) {
+      // mid -> high ridge
+      const highLen = Math.floor(pMin + rand() * (pMax - pMin));
+      const highStart = cursor;
+      groundSegments.push(seg(cursor, highLen, 2));
+      climbs.push({ x: highStart, from: 1, to: 2 });
+
+      // elevated chasm between two high ridges, crossed by a hover bridge or a leap
+      if (rand() < actTune.chasmChance && cursor + highLen < playEnd - 1700) {
+        const gap = pitW();
+        pitZones.push({ x: cursor + highLen, w: gap, tier: 2 });
+        cursor += highLen + gap;
+        const high2 = Math.floor(300 + rand() * 220);
+        groundSegments.push(seg(cursor, high2, 2));
+        cursor += high2;
+      } else {
+        cursor += highLen;
+      }
+
+      // descend high -> mid
+      const mid2 = Math.floor(260 + rand() * 180);
+      groundSegments.push(seg(cursor, mid2, 1));
+      cursor += mid2;
+    }
+
+    // descend mid -> low
+    const low2 = Math.floor(240 + rand() * 200);
+    groundSegments.push(seg(cursor, low2, 0));
+    cursor += low2;
+
+    // valley chasm on the floor
+    if (rand() < 0.45 + act * 0.05 && cursor < playEnd - 1700) {
+      const gap = pitW();
+      pitZones.push({ x: cursor, w: gap, tier: 0 });
+      cursor += gap;
+    }
+  }
+
+  // Finish on the valley floor through the arena / portal.
+  // Drop or trim any raised terrain that would intrude into the flat arena / end stretch.
+  const flatFrom = playEnd - 520;
+  for (let i = groundSegments.length - 1; i >= 0; i--) {
+    const g = groundSegments[i];
+    if (g.x >= flatFrom) { groundSegments.splice(i, 1); continue; }
+    if (g.x + g.w > flatFrom) g.w = flatFrom - g.x;
+  }
+  cursor = flatFrom;
+  if (groundSegments.length && groundSegments[groundSegments.length - 1].tier !== 0) {
+    const last = groundSegments[groundSegments.length - 1];
+    if (last.tier === 2) {
+      groundSegments.push(seg(cursor, 200, 1));
+      cursor += 200;
+    }
+    groundSegments.push(seg(cursor, 220, 0));
+    cursor += 220;
+  }
+
+  if (groundSegments[groundSegments.length - 1].tier !== 0) {
+    const last = groundSegments[groundSegments.length - 1];
+    // step down through a mid tier if ending high
+    if (last.tier === 2) {
+      groundSegments.push(seg(cursor, 260, 1));
+      cursor += 260;
+    }
+  }
+  groundSegments.push(seg(cursor, spec.length - cursor + 240, 0));
+
+  // Fill any accidental gap wider than a jump with valley floor.
+  groundSegments.sort((a, b) => a.x - b.x);
+  for (let i = 0; i < groundSegments.length - 1; i++) {
+    const a = groundSegments[i];
+    const b = groundSegments[i + 1];
+    const gap = b.x - (a.x + a.w);
+    if (gap > 210) {
+      groundSegments.splice(i + 1, 0, seg(a.x + a.w, gap, 0));
+    }
+  }
+
+  // Merge same-tier touching segments.
+  const mergedGround = [];
+  for (const s of groundSegments) {
+    const prev = mergedGround[mergedGround.length - 1];
+    if (prev && prev.tier === s.tier && prev.x + prev.w >= s.x - 2) {
+      prev.w = Math.max(prev.w, s.x + s.w - prev.x);
+    } else {
+      mergedGround.push({ ...s });
+    }
+  }
+
+  const groundTopAt = (x) => {
+    const s = mergedGround.find((g) => x >= g.x && x <= g.x + g.w);
+    return s ? s.top : null;
+  };
+
+  // Stair ledges: a one-way step in front of each cliff so the climb reads as
+  // stepping up, and gives a safer foothold. Placed on the lower side.
+  for (const c of climbs) {
+    if (rand() > actTune.ledgeChance && act === 1) continue;
+    const lowerTop = TIER_TOP[c.from];
+    const w = 120;
+    const x = c.x - w - 6;
+    if (x < 300) continue;
+    const top = lowerTop - 62;
+    platforms.push({ x, y: top + 13, w, tier: "step", top });
+  }
+
+  // Optional floating ledges above plateaus (upper routes / pickups), kept clear of cliff tops.
+  for (const s of mergedGround) {
+    if (s.x < 500 || s.x > playEnd - 300 || s.w < 300) continue;
+    if (rand() < 0.5) {
+      const w = Math.floor(150 + rand() * 90);
+      const x = s.x + s.w * 0.5 - w * 0.5;
+      const top = s.top - (118 + Math.floor(rand() * 18));
+      platforms.push({ x, y: top + 13, w, tier: "ledge", top });
+    }
+  }
+
+  // Remove ledges that overlap each other.
+  platforms.sort((a, b) => a.x - b.x);
+  for (let i = platforms.length - 1; i > 0; i--) {
+    const a = platforms[i - 1];
+    const b = platforms[i];
+    if (a.x + a.w + 10 > b.x && Math.abs(a.top - b.top) < 40) platforms.splice(i, 1);
+  }
+
+  // Checkpoints on solid ground, preferring mid/high plateaus so progress saves after climbs.
   const cpFractions = spec.length >= 7000 ? [0.34, 0.68] : [0.5];
   for (const frac of cpFractions) {
-    const targetX = Math.floor(playEnd * frac);
-    const seg = mergedGround.find((s) => targetX >= s.x + 110 && targetX <= s.x + s.w - 110)
-      || mergedGround.find((s) => s.x > targetX && s.w >= 260);
-    if (seg) {
-      const cx = Math.max(seg.x + 110, Math.min(seg.x + seg.w - 110, targetX));
-      checkpoints.push({ x: cx, y: GROUND_Y });
-    }
+    const targetX = playEnd * frac;
+    const candidates = mergedGround
+      .filter((s) => s.w >= 260 && s.x > 700 && s.x + s.w < playEnd - 120)
+      .sort((a, b) => Math.abs(a.x + a.w / 2 - targetX) - Math.abs(b.x + b.w / 2 - targetX));
+    const pick = candidates.find((s) => s.tier > 0 && Math.abs(s.x + s.w / 2 - targetX) < 900) || candidates[0];
+    if (pick) checkpoints.push({ x: Math.round(pick.x + pick.w / 2), y: pick.top });
   }
 
-  // Generate elevated platforms across the level.
-  // Tier-2 tops are capped so a well-timed double jump (~270px) can always reach them.
-  let px = 420;
-  while (px < playEnd - 220) {
-    const pw = Math.floor(170 + rand() * 170);
-    const tier = rand() < 0.58 ? 1 : 2;
-    const py = tier === 1
-      ? GROUND_Y - (125 + Math.floor(rand() * 28))
-      : GROUND_Y - (206 + Math.floor(rand() * 24));
-    platforms.push({ x: px, y: py, w: pw, tier });
-    px += Math.floor(300 + rand() * 250);
-  }
-
-  // Separate static platforms that overlap or sit too close to stack cleanly.
-  platforms.sort((a, b) => a.x - b.x);
-  for (let i = 0; i < platforms.length; i++) {
-    for (let j = i + 1; j < platforms.length; j++) {
-      const a = platforms[i];
-      const b = platforms[j];
-      const overlapX = a.x < b.x + b.w + 18 && a.x + a.w + 18 > b.x;
-      const overlapY = Math.abs(a.y - b.y) < 40;
-      if (overlapX && overlapY) {
-        b.x = a.x + a.w + 28;
-      }
-    }
-  }
-  // Drop platforms pushed into the boss arena / end zone
-  for (let i = platforms.length - 1; i >= 0; i--) {
-    if (platforms[i].x + platforms[i].w > playEnd - 40 || platforms[i].x < 280) {
-      platforms.splice(i, 1);
-    }
-  }
-
-  // Pickups and platform patrol enemies, placed after platforms are separated.
+  // Pickups above ledges and on some plateaus.
   for (const p of platforms) {
-    if (rand() < 0.36) {
-      pickups.push({
-        x: p.x + p.w * 0.5,
-        y: p.y - 36,
-        kind: rand() < 0.45 ? "health" : "energy",
-      });
-    }
-    if (rand() < 0.42 * spec.enemyDensity && p.w >= 190) {
-      let eKey = spec.enemies[Math.floor(rand() * spec.enemies.length)];
-      if (eKey === "creature_2") eKey = spec.enemies.find((k) => k !== "creature_2") || "creature_1";
-      enemies.push({
-        key: eKey,
-        x: p.x + p.w * 0.5,
-        y: p.y - 13,
-        minX: p.x + 28,
-        maxX: p.x + p.w - 28,
-        surface: "platform",
-        levelScale: 1 + (id - 1) * 0.055,
-      });
+    if (rand() < 0.4) pickups.push({ x: p.x + p.w / 2, y: p.top - 34, kind: rand() < 0.45 ? "health" : "energy" });
+  }
+  for (const s of mergedGround) {
+    if (s.tier > 0 && s.x < playEnd - 200 && rand() < 0.45) {
+      pickups.push({ x: s.x + s.w * 0.5, y: s.top - 40, kind: rand() < 0.5 ? "health" : "energy" });
     }
   }
 
-  // Moving platforms: search for a clear sweep, including rider headroom,
-  // so they never travel through another platform, the ground, spikes, or each other.
-  const MOVE_W = 156;
-  const MOVE_H = 24;
-  const HEADROOM = 120;
-  const CLEAR = 12;
-
+  // Moving platforms: hover bridges across chasms first, then extra movers in open air.
+  const MOVE_H = 26;
+  const HEADROOM = 118;
+  const CLEAR = 10;
   function sweepRect(mp) {
     const hw = mp.w / 2;
     const hh = MOVE_H / 2;
@@ -226,206 +305,181 @@ export function buildLevelData(id) {
   function overlaps(a, b) {
     return a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
   }
-  function staticRect(p) {
-    return { l: p.x, r: p.x + p.w, t: p.y - 13, b: p.y + 13 };
+  function platRect(p) {
+    return { l: p.x, r: p.x + p.w, t: p.top, b: p.top + 26 };
+  }
+  function groundRects() {
+    return mergedGround.map((g) => ({ l: g.x, r: g.x + g.w, t: g.top, b: 1400 }));
   }
   function sweepBlocked(mp) {
     const sw = sweepRect(mp);
-    if (sw.b > GROUND_Y - 8) {
-      // Allow the sweep to pass over pits, but not to sink into solid ground.
-      const left = sw.l;
-      const right = sw.r;
-      for (const g of mergedGround) {
-        if (left < g.x + g.w && right > g.x) return true;
-      }
-    }
-    for (const p of platforms) {
-      if (overlaps(sw, staticRect(p))) return true;
-    }
+    for (const g of groundRects()) if (overlaps(sw, g)) return true;
+    for (const p of platforms) if (overlaps(sw, platRect(p))) return true;
     for (const sp of spikes) {
-      const sr = { l: sp.x - 40, r: sp.x + 40, t: sp.y - 36, b: sp.y + 4 };
-      if (overlaps(sw, sr)) return true;
+      if (overlaps(sw, { l: sp.x - 40, r: sp.x + 40, t: sp.y - 36, b: sp.y + 4 })) return true;
     }
-    for (const other of movingPlatforms) {
-      if (overlaps(sw, sweepRect(other))) return true;
-    }
-    if (mp.x - mp.dx - mp.w / 2 < 360) return true;
-    if (mp.x + mp.dx + mp.w / 2 > playEnd - 80) return true;
+    for (const o of movingPlatforms) if (overlaps(sw, sweepRect(o))) return true;
+    if (sw.l < 360 || sw.r > playEnd - 60) return true;
+    if (sw.t < 40) return true;
     return false;
   }
 
-  const pitCenters = pitZones.map((p) => p.x + p.w * 0.5);
-  const anchors = [];
-  for (const c of pitCenters) anchors.push(c);
-  for (let x = 980; x < playEnd - 260; x += 210) anchors.push(x);
-
-  for (let i = 0; i < spec.moving; i++) {
-    const preferVertical = rand() < 0.42;
-    let placed = null;
-    const order = anchors.slice().sort((a, b) => {
-      const da = Math.abs(a - (pitCenters[i % Math.max(1, pitCenters.length)] || a));
-      const db = Math.abs(b - (pitCenters[i % Math.max(1, pitCenters.length)] || b));
-      return da - db;
-    });
-
-    const tries = [];
-    for (const ax of order) {
-      if (preferVertical) {
-        for (const dy of [70, 56, 44]) {
-          tries.push({ x: ax, y: GROUND_Y - 150, w: MOVE_W, dx: 0, dy, speed: 0.85 + rand() * 0.45, phase: rand() * Math.PI * 2, vertical: true });
-        }
-      }
-      for (const yOff of [86, 104, 122, 70]) {
-        for (const dx of [110, 86, 64]) {
-          tries.push({ x: ax, y: GROUND_Y - yOff, w: MOVE_W, dx, dy: 0, speed: 0.8 + rand() * 0.5 + id * 0.012, phase: rand() * Math.PI * 2, vertical: false });
-        }
-      }
-      if (!preferVertical) {
-        for (const dy of [64, 48]) {
-          tries.push({ x: ax, y: GROUND_Y - 146, w: MOVE_W, dx: 0, dy, speed: 0.85 + rand() * 0.4, phase: rand() * Math.PI * 2, vertical: true });
-        }
-      }
-    }
-
-    for (const cand of tries) {
+  let movingWanted = spec.moving;
+  // Bridge each elevated chasm with a horizontal hover platform level with the ridge.
+  for (const pit of pitZones) {
+    if (movingWanted <= 0) break;
+    const top = TIER_TOP[pit.tier];
+    const cx = pit.x + pit.w / 2;
+    const options = [
+      { x: cx, y: top - 46 + MOVE_H / 2, w: Math.max(120, Math.min(156, pit.w + 10)), dx: Math.min(40, pit.w * 0.2), dy: 0 },
+      { x: cx, y: top - 30 + MOVE_H / 2, w: 120, dx: 24, dy: 0 },
+      { x: cx, y: top - 70 + MOVE_H / 2, w: 120, dx: 0, dy: 30 },
+    ];
+    for (const o of options) {
+      const cand = { ...o, speed: 0.8 + rand() * 0.4, phase: rand() * Math.PI * 2, bridge: true };
       if (!sweepBlocked(cand)) {
-        placed = cand;
+        movingPlatforms.push(cand);
+        movingWanted--;
         break;
       }
     }
-    if (!placed) {
-      for (let ax = 700; ax < playEnd - 220 && !placed; ax += 48) {
-        for (const w of [140, 120, 104]) {
-          for (const yOff of [78, 96, 118, 140, 64]) {
-            for (const dx of [48, 32, 0]) {
-              const cand = { x: ax, y: GROUND_Y - yOff, w, dx, dy: dx === 0 ? 36 : 0, speed: 0.9, phase: rand() * Math.PI * 2, vertical: dx === 0 };
-              if (!sweepBlocked(cand)) { placed = cand; break; }
-            }
-            if (placed) break;
-          }
-          if (placed) break;
+  }
+
+  for (let i = 0; i < movingWanted; i++) {
+    let placed = null;
+    for (let ax = 900; ax < playEnd - 260 && !placed; ax += 70) {
+      const base = groundTopAt(ax);
+      if (base == null) continue;
+      const tries = [];
+      for (const up of [96, 120, 150]) {
+        for (const dx of [80, 56, 36]) {
+          tries.push({ x: ax, y: base - up + MOVE_H / 2, w: 140, dx, dy: 0, speed: 0.8 + rand() * 0.5, phase: rand() * Math.PI * 2 });
         }
+        tries.push({ x: ax, y: base - up - 20 + MOVE_H / 2, w: 130, dx: 0, dy: 40, speed: 0.85 + rand() * 0.4, phase: rand() * Math.PI * 2 });
+      }
+      for (const cand of tries) {
+        if (!sweepBlocked(cand)) { placed = cand; break; }
       }
     }
     if (placed) movingPlatforms.push(placed);
   }
 
-  // Spikes placed safely away from spawn, checkpoints, and pit edges
+  // Spikes on solid ground tiers, away from spawn, checkpoints, cliff edges and movers.
   let spikePlaced = 0;
   let attempts = 0;
-  while (spikePlaced < spec.spikes && attempts < 160) {
+  while (spikePlaced < spec.spikes && attempts < 220) {
     attempts++;
-    const seg = mergedGround[Math.floor(rand() * mergedGround.length)];
-    if (!seg || seg.w < 320) continue;
-    const sx = Math.floor(seg.x + 120 + rand() * (seg.w - 240));
-    if (sx < 620 || sx > playEnd - 220) continue;
-    const nearCp = checkpoints.some((c) => Math.abs(c.x - sx) < 160);
-    const nearSpike = spikes.some((s) => Math.abs(s.x - sx) < 220);
-    const underMover = movingPlatforms.some((mp) => {
-      const sw = sweepRect(mp);
-      return sx > sw.l - 20 && sx < sw.r + 20;
-    });
-    if (nearCp || nearSpike || underMover) continue;
-    spikes.push({ x: sx, y: GROUND_Y, w: 72 });
+    const s = mergedGround[Math.floor(rand() * mergedGround.length)];
+    if (!s || s.w < 340) continue;
+    const sx = Math.floor(s.x + 130 + rand() * (s.w - 260));
+    if (sx < 640 || sx > playEnd - 220) continue;
+    if (checkpoints.some((c) => Math.abs(c.x - sx) < 160)) continue;
+    if (spikes.some((sp) => Math.abs(sp.x - sx) < 220)) continue;
+    if (movingPlatforms.some((mp) => { const sw = sweepRect(mp); return sx > sw.l - 20 && sx < sw.r + 20; })) continue;
+    // keep clear of stair ledges landing zones
+    if (platforms.some((p) => p.tier === "step" && sx > p.x - 40 && sx < p.x + p.w + 40)) continue;
+    spikes.push({ x: sx, y: s.top, w: 72 });
     spikePlaced++;
   }
 
-  // Ground enemies distributed across the level
-  const groundEnemyTarget = Math.floor((spec.length / 340) * spec.enemyDensity);
-  let geCount = 0;
-  attempts = 0;
-  while (geCount < groundEnemyTarget && attempts < 320) {
-    attempts++;
-    const seg = mergedGround[Math.floor(rand() * mergedGround.length)];
-    if (!seg || seg.w < 220) continue;
-    const ex = Math.floor(seg.x + 90 + rand() * (seg.w - 180));
-    if (ex < 560 || ex > playEnd - 140) continue;
-    const nearCp = checkpoints.some((c) => Math.abs(c.x - ex) < 130);
-    const nearOther = enemies.some((e) => Math.abs(e.x - ex) < 175 && Math.abs(e.y - GROUND_Y) < 80);
-    if (nearCp || nearOther) continue;
+  // Enemies on ground tiers and ledges.
+  const addGroundEnemy = (s, ex) => {
     let eKey = spec.enemies[Math.floor(rand() * spec.enemies.length)];
-    const flyer = eKey === "creature_2";
-    if (flyer) {
-      // Keep flyers in open air, clear of platforms.
-      let fy = GROUND_Y - (150 + Math.floor(rand() * 70));
-      const flyerBox = (x, y) => ({ l: x - 36, r: x + 36, t: y - 64, b: y + 8 });
+    if (eKey === "creature_2") {
+      let fy = s.top - (150 + Math.floor(rand() * 60));
       let ok = false;
       for (let k = 0; k < 8; k++) {
-        const box = flyerBox(ex, fy);
-        const hitPlat = platforms.some((p) => overlaps(box, staticRect(p)));
-        const hitMove = movingPlatforms.some((mp) => overlaps(box, sweepRect(mp)));
-        if (!hitPlat && !hitMove && fy < GROUND_Y - 110 && fy > 160) { ok = true; break; }
-        fy -= 28;
-        if (fy < 180) fy = GROUND_Y - 130;
+        const box = { l: ex - 36, r: ex + 36, t: fy - 64, b: fy + 8 };
+        const hit = platforms.some((p) => overlaps(box, platRect(p)))
+          || movingPlatforms.some((mp) => overlaps(box, sweepRect(mp)))
+          || mergedGround.some((g) => overlaps(box, { l: g.x, r: g.x + g.w, t: g.top, b: 1400 }));
+        if (!hit && fy > 120) { ok = true; break; }
+        fy -= 30;
       }
-      if (!ok) continue;
+      if (!ok) return false;
       enemies.push({
-        key: eKey,
-        x: ex,
-        y: fy,
-        minX: Math.max(seg.x + 40, ex - 180),
-        maxX: Math.min(seg.x + seg.w - 40, ex + 180),
-        surface: "air",
-        levelScale: 1 + (id - 1) * 0.055,
+        key: eKey, x: ex, y: fy,
+        minX: Math.max(s.x + 40, ex - 180), maxX: Math.min(s.x + s.w - 40, ex + 180),
+        surface: "air", levelScale: 1 + (id - 1) * 0.055,
       });
-    } else {
-      enemies.push({
-        key: eKey,
-        x: ex,
-        y: GROUND_Y,
-        minX: Math.max(seg.x + 40, ex - 200),
-        maxX: Math.min(seg.x + seg.w - 40, ex + 200),
-        surface: "ground",
-        levelScale: 1 + (id - 1) * 0.055,
-      });
+      return true;
     }
-    geCount++;
+    enemies.push({
+      key: eKey, x: ex, y: s.top,
+      minX: Math.max(s.x + 40, ex - 200), maxX: Math.min(s.x + s.w - 40, ex + 200),
+      surface: "ground", levelScale: 1 + (id - 1) * 0.055,
+    });
+    return true;
+  };
+
+  const target = Math.floor((spec.length / 340) * spec.enemyDensity);
+  let placedEnemies = 0;
+  attempts = 0;
+  while (placedEnemies < target && attempts < 500) {
+    attempts++;
+    const s = mergedGround[Math.floor(rand() * mergedGround.length)];
+    if (!s || s.w < 240) continue;
+    const ex = Math.floor(s.x + 90 + rand() * (s.w - 180));
+    if (ex < 600 || ex > playEnd - 140) continue;
+    if (checkpoints.some((c) => Math.abs(c.x - ex) < 130)) continue;
+    if (spikes.some((sp) => Math.abs(sp.x - ex) < 90)) continue;
+    if (enemies.some((e) => Math.abs(e.x - ex) < 170 && Math.abs(e.y - s.top) < 120)) continue;
+    if (addGroundEnemy(s, ex)) placedEnemies++;
   }
 
-  for (const e of enemies) {
-    if (e.key !== "creature_2") continue;
-    for (let k = 0; k < 10; k++) {
-      const box = { l: e.x - 34, r: e.x + 34, t: e.y - 68, b: e.y + 6 };
-      const hit = platforms.some((p) => overlaps(box, staticRect(p)))
-        || movingPlatforms.some((mp) => overlaps(box, sweepRect(mp)));
-      if (!hit) break;
-      e.y += 26;
-      if (e.y > GROUND_Y - 90) e.y = 200;
+  for (const p of platforms) {
+    if (p.tier !== "ledge" || p.w < 170) continue;
+    if (rand() < 0.35 * spec.enemyDensity) {
+      let eKey = spec.enemies[Math.floor(rand() * spec.enemies.length)];
+      if (eKey === "creature_2") eKey = spec.enemies.find((k) => k !== "creature_2") || "creature_1";
+      enemies.push({
+        key: eKey, x: p.x + p.w / 2, y: p.top,
+        minX: p.x + 26, maxX: p.x + p.w - 26,
+        surface: "platform", levelScale: 1 + (id - 1) * 0.055,
+      });
     }
   }
 
-  // Falling rock zones for cave & late palace levels, kept off moving-platform sweeps.
   if (spec.fallingRocks) {
     for (let rx = 850; rx < playEnd - 250; rx += Math.floor(420 + rand() * 280)) {
       let x = rx;
-      for (let k = 0; k < 6; k++) {
-        const blocked = movingPlatforms.some((mp) => {
-          const sw = sweepRect(mp);
-          return x > sw.l - 16 && x < sw.r + 16;
-        });
+      for (let k = 0; k < 8; k++) {
+        const blocked = movingPlatforms.some((mp) => { const sw = sweepRect(mp); return x > sw.l - 16 && x < sw.r + 16; });
         if (!blocked) break;
         x += 70;
       }
-      const stillBlocked = movingPlatforms.some((mp) => {
-        const sw = sweepRect(mp);
-        return x > sw.l - 16 && x < sw.r + 16;
-      });
-      if (!stillBlocked && x < playEnd - 180) rockZones.push({ x, cooldown: 2.2 + rand() * 2.0 });
+      const still = movingPlatforms.some((mp) => { const sw = sweepRect(mp); return x > sw.l - 16 && x < sw.r + 16; });
+      if (!still && x < playEnd - 180) rockZones.push({ x, cooldown: 2.2 + rand() * 2.0 });
     }
   }
 
-  // Boss arena platforms (2 side ledges for tactical dodging)
+  for (let i = spikes.length - 1; i >= 0; i--) {
+    const sp = spikes[i];
+    const sr = { l: sp.x - 40, r: sp.x + 40, t: sp.y - 36, b: sp.y + 4 };
+    if (movingPlatforms.some((mp) => overlaps(sweepRect(mp), sr))) spikes.splice(i, 1);
+  }
+
+  // Drop pickups that ended up inside a ledge or a raised ground block.
+  for (let i = pickups.length - 1; i >= 0; i--) {
+    const pk = pickups[i];
+    const box = { l: pk.x - 12, r: pk.x + 12, t: pk.y - 12, b: pk.y + 12 };
+    const hit = platforms.some((p) => overlaps(box, platRect(p)))
+      || mergedGround.some((g) => overlaps(box, { l: g.x, r: g.x + g.w, t: g.top, b: 1400 }));
+    if (hit) pickups.splice(i, 1);
+  }
+
   if (spec.boss) {
     const arenaStart = playEnd;
-    platforms.push({ x: arenaStart + 110, y: GROUND_Y - 155, w: 180, tier: 1 });
-    platforms.push({ x: arenaStart + arenaWidth - 290, y: GROUND_Y - 155, w: 180, tier: 1 });
-    pickups.push({ x: arenaStart + 200, y: GROUND_Y - 190, kind: "health" });
+    platforms.push({ x: arenaStart + 110, y: LOW - 155 + 13, w: 180, tier: "ledge", top: LOW - 155 });
+    platforms.push({ x: arenaStart + arenaWidth - 290, y: LOW - 155 + 13, w: 180, tier: "ledge", top: LOW - 155 });
+    pickups.push({ x: arenaStart + 200, y: LOW - 190, kind: "health" });
   }
 
   return {
     ...spec,
     actInfo: ACTS[spec.act],
     groundY: GROUND_Y,
+    tierTops: TIER_TOP,
     arenaStart: playEnd,
     portalX: spec.length - 140,
     groundSegments: mergedGround,
@@ -436,5 +490,6 @@ export function buildLevelData(id) {
     pickups,
     enemies,
     rockZones,
+    climbs,
   };
 }
