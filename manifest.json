@@ -1,0 +1,25 @@
+{
+  "name": "Dark Crown of Kthar",
+  "short_name": "Dark Crown",
+  "description": "25-level Phaser 3 side-scrolling action game under the Red Sun.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#070204",
+  "theme_color": "#070204",
+  "icons": [
+    {
+      "src": "./assets/ui/btn_special.png",
+      "sizes": "160x160",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/sprites/hero_zaryn.png",
+      "sizes": "128x192",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

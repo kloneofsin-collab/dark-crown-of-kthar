@@ -8,14 +8,13 @@ import { VictoryScene } from "./scenes/VictoryScene.js";
 const config = {
   type: Phaser.AUTO,
   parent: "game-container",
-  width: 1280,
-  height: 720,
+  width: window.innerWidth || 1280,
+  height: window.innerHeight || 720,
   backgroundColor: "#070204",
   scale: {
-    mode: Phaser.Scale.FIT,
-    autoCenter: Phaser.Scale.CENTER_BOTH,
-    width: 1280,
-    height: 720,
+    mode: Phaser.Scale.RESIZE,
+    autoCenter: Phaser.Scale.NO_CENTER,
+    fullscreenTarget: "game-container",
   },
   input: {
     activePointers: 5,

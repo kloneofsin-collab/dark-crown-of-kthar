@@ -5,12 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="theme-color" content="#0a0406" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#070204" />
+  <link rel="manifest" href="./manifest.json" />
   <title>Dark Crown of Kthar</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@500;700;900&display=swap" rel="stylesheet" />
   <style>
+    :root {
+      --sat: env(safe-area-inset-top, 0px);
+      --sar: env(safe-area-inset-right, 0px);
+      --sab: env(safe-area-inset-bottom, 0px);
+      --sal: env(safe-area-inset-left, 0px);
+    }
     * {
       box-sizing: border-box;
       margin: 0;
@@ -20,24 +28,29 @@
       -webkit-user-select: none;
     }
     html, body {
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      background: #070204;
-      touch-action: none;
-      font-family: 'Cinzel', Georgia, serif;
-    }
-    #game-container {
       width: 100vw;
       height: 100vh;
       height: 100dvh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: radial-gradient(circle at 50% 25%, #1c0508 0%, #070204 75%);
+      overflow: hidden;
+      overscroll-behavior: none;
+      background: #070204;
+      touch-action: none;
+      position: fixed;
+      inset: 0;
+      font-family: 'Cinzel', Georgia, serif;
+    }
+    #game-container {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      overscroll-behavior: none;
+      touch-action: none;
+      background: #070204;
     }
     canvas {
       display: block;
+      width: 100% !important;
+      height: 100% !important;
       touch-action: none;
     }
   </style>

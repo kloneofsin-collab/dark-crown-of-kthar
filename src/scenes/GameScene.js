@@ -3,13 +3,13 @@ import { recordLevelClear } from "../storage.js";
 import { sfx } from "../audio.js";
 
 const ENEMY_CONFIGS = {
-  grunt_1: { hp: 46, speed: 120, dmg: 14, score: 120, scale: 0.68, ranged: false, flyer: false, bodyW: 48, bodyH: 116 },
-  grunt_2: { hp: 56, speed: 138, dmg: 16, score: 150, scale: 0.68, ranged: true, flyer: false, bodyW: 48, bodyH: 116 },
-  grunt_3: { hp: 70, speed: 152, dmg: 18, score: 190, scale: 0.7, ranged: false, flyer: false, bodyW: 50, bodyH: 118 },
-  grunt_4: { hp: 84, speed: 145, dmg: 20, score: 230, scale: 0.72, ranged: true, flyer: false, bodyW: 52, bodyH: 120 },
-  creature_1: { hp: 42, speed: 158, dmg: 14, score: 130, scale: 0.78, ranged: false, flyer: false, bodyW: 72, bodyH: 52 },
-  creature_2: { hp: 48, speed: 135, dmg: 15, score: 160, scale: 0.8, ranged: true, flyer: true, bodyW: 64, bodyH: 76 },
-  creature_3: { hp: 60, speed: 148, dmg: 17, score: 175, scale: 0.76, ranged: false, flyer: false, bodyW: 74, bodyH: 56 },
+  grunt_1: { hp: 46, speed: 120, dmg: 14, score: 120, scale: 0.68, ranged: false, flyer: false, bodyW: 48, bodyH: 116, animated: true },
+  grunt_2: { hp: 56, speed: 138, dmg: 16, score: 150, scale: 0.68, ranged: true, flyer: false, bodyW: 48, bodyH: 116, animated: true },
+  grunt_3: { hp: 70, speed: 152, dmg: 18, score: 190, scale: 0.7, ranged: false, flyer: false, bodyW: 50, bodyH: 118, animated: true },
+  grunt_4: { hp: 84, speed: 145, dmg: 20, score: 230, scale: 0.72, ranged: true, flyer: false, bodyW: 52, bodyH: 120, animated: true },
+  creature_1: { hp: 42, speed: 158, dmg: 14, score: 130, scale: 0.78, ranged: false, flyer: false, bodyW: 72, bodyH: 52, animated: false },
+  creature_2: { hp: 48, speed: 135, dmg: 15, score: 160, scale: 0.8, ranged: true, flyer: true, bodyW: 64, bodyH: 76, animated: false },
+  creature_3: { hp: 60, speed: 148, dmg: 17, score: 175, scale: 0.76, ranged: false, flyer: false, bodyW: 74, bodyH: 56, animated: false },
 };
 
 export class GameScene extends Phaser.Scene {
@@ -44,8 +44,7 @@ export class GameScene extends Phaser.Scene {
 
     const worldW = this.levelData.length;
     const worldH = 720;
-    this.physics.world.setBounds(0, -200, worldW, worldH + 400);
-    this.cameras.main.setBounds(0, 0, worldW, worldH);
+    this.physics.world.setBounds(0, -240, worldW, worldH + 460);
 
     this.createBackgrounds();
     this.createWorldGeometry();
@@ -56,13 +55,16 @@ export class GameScene extends Phaser.Scene {
     this.setupCollisions();
     this.setupKeyboard();
 
-    // Camera follow with subtle lookahead
-    this.cameras.main.startFollow(this.player, true, 0.1, 0.12);
-    this.cameras.main.setDeadzone(140, 80);
+    this.cameras.main.startFollow(this.player, true, 0.12, 0.12);
+    this.cameras.main.setDeadzone(110, 65);
+
+    this.applyCameraLayout(this.scale.width, this.scale.height);
+    this.scale.on("resize", this.onResize, this);
 
     // Launch HUD / Touch UI overlay
     this.scene.launch("UIScene", { gameScene: this });
     this.events.once("shutdown", () => {
+      this.scale.off("resize", this.onResize, this);
       if (this.scene.isActive("UIScene")) {
         this.scene.stop("UIScene");
       }
@@ -72,52 +74,106 @@ export class GameScene extends Phaser.Scene {
     this.showBanner(`LEVEL ${this.levelId}: ${this.levelData.title.toUpperCase()}`, this.levelData.actInfo.name);
   }
 
+  onResize(gameSize) {
+    this.applyCameraLayout(gameSize.width, gameSize.height);
+  }
+
+  applyCameraLayout(w, h) {
+    const cam = this.cameras.main;
+    const isPortrait = h > w;
+    const worldW = this.levelData.length;
+
+    // Fill the entire screen with zero letterboxing in both landscape and portrait
+    const zoom = isPortrait
+      ? Math.max(0.62, Math.min(h / 720, w / 520))
+      : Math.max(0.5, h / 720);
+
+    cam.setZoom(zoom);
+    if (isPortrait) {
+      cam.setBounds(0, -220, worldW, 1140);
+      cam.setFollowOffset(0, -70);
+    } else {
+      cam.setBounds(0, 0, worldW, 720);
+      cam.setFollowOffset(0, 0);
+    }
+
+    // Resize scrollFactor(0) backgrounds to cover the zoomed camera viewport edge-to-edge
+    const viewW = Math.ceil(w / zoom) + 80;
+    const viewH = Math.ceil(h / zoom) + 80;
+    const cx = w / 2;
+    const cy = h / 2;
+
+    if (this.skyBg) {
+      const s = Math.max(viewW / 1440, viewH / 810);
+      this.skyBg.setPosition(cx, cy).setScale(s);
+    }
+    if (this.caveBase) {
+      this.caveBase.setPosition(cx, cy).setSize(viewW, viewH);
+    }
+    if (this.caveOverlay) {
+      this.caveOverlay.setPosition(cx, cy).setSize(viewW, viewH);
+    }
+    for (const layer of this.parallaxLayers) {
+      const ls = Math.max(viewW / 1440, viewH / 810);
+      layer.sprite.setPosition(cx, cy + layer.yOff).setSize(viewW, viewH).setTileScale(ls);
+    }
+  }
+
   createBackgrounds() {
     const { width, height } = this.scale;
     const mode = this.levelData.actInfo.bgMode;
     this.parallaxLayers = [];
+    this.skyBg = null;
+    this.caveBase = null;
+    this.caveOverlay = null;
 
     if (mode === "cave") {
-      this.add.rectangle(width / 2, height / 2, width, height, 0x0b0305).setScrollFactor(0).setDepth(-30);
+      this.caveBase = this.add.rectangle(width / 2, height / 2, width, height, 0x0b0305)
+        .setScrollFactor(0).setDepth(-30);
       const caveBg = this.add.tileSprite(width / 2, height / 2, width, height, "bg_cave")
-        .setScrollFactor(0)
-        .setTileScale(width / 1440, height / 810)
-        .setDepth(-20);
-      this.parallaxLayers.push({ sprite: caveBg, factor: 0.22 });
+        .setScrollFactor(0).setDepth(-20);
+      this.parallaxLayers.push({ sprite: caveBg, factor: 0.22, yOff: 0 });
     } else {
       // Single red sun sky: fixed (never tiled so there is always ONE red sun!)
-      const sky = this.add.image(width / 2, height / 2, "bg_sky_redsun")
-        .setDisplaySize(width, height)
+      this.skyBg = this.add.image(width / 2, height / 2, "bg_sky_redsun")
         .setScrollFactor(0)
         .setDepth(-30);
-      if (mode === "palace") sky.setTint(0xff99a8);
+      if (mode === "palace") this.skyBg.setTint(0xff99a8);
 
       if (mode === "wasteland") {
-        const spires = this.add.tileSprite(width / 2, height / 2 + 16, width, height, "bg_far_spires")
-          .setScrollFactor(0).setTileScale(width / 1440, height / 810).setDepth(-20);
-        const ruins = this.add.tileSprite(width / 2, height / 2 + 28, width, height, "bg_mid_ruins")
-          .setScrollFactor(0).setTileScale(width / 1440, height / 810).setDepth(-15);
-        this.parallaxLayers.push({ sprite: spires, factor: 0.14 }, { sprite: ruins, factor: 0.3 });
+        const spires = this.add.tileSprite(width / 2, height / 2, width, height, "bg_far_spires")
+          .setScrollFactor(0).setDepth(-20);
+        const ruins = this.add.tileSprite(width / 2, height / 2, width, height, "bg_mid_ruins")
+          .setScrollFactor(0).setDepth(-15);
+        this.parallaxLayers.push(
+          { sprite: spires, factor: 0.14, yOff: 16 },
+          { sprite: ruins, factor: 0.3, yOff: 28 }
+        );
       } else if (mode === "city") {
-        const homes = this.add.tileSprite(width / 2, height / 2 + 10, width, height, "bg_alien_homes")
-          .setScrollFactor(0).setTileScale(width / 1440, height / 810).setDepth(-20).setAlpha(0.95);
-        const ruins = this.add.tileSprite(width / 2, height / 2 + 34, width, height, "bg_mid_ruins")
-          .setScrollFactor(0).setTileScale(width / 1440, height / 810).setDepth(-15).setAlpha(0.75);
-        this.parallaxLayers.push({ sprite: homes, factor: 0.2 }, { sprite: ruins, factor: 0.36 });
+        const homes = this.add.tileSprite(width / 2, height / 2, width, height, "bg_alien_homes")
+          .setScrollFactor(0).setDepth(-20).setAlpha(0.95);
+        const ruins = this.add.tileSprite(width / 2, height / 2, width, height, "bg_mid_ruins")
+          .setScrollFactor(0).setDepth(-15).setAlpha(0.75);
+        this.parallaxLayers.push(
+          { sprite: homes, factor: 0.2, yOff: 10 },
+          { sprite: ruins, factor: 0.36, yOff: 34 }
+        );
       } else {
-        // Palace
-        const homes = this.add.tileSprite(width / 2, height / 2 + 8, width, height, "bg_alien_homes")
-          .setScrollFactor(0).setTileScale(width / 1440, height / 810).setDepth(-20).setTint(0xd46a7a);
-        const spires = this.add.tileSprite(width / 2, height / 2 + 26, width, height, "bg_far_spires")
-          .setScrollFactor(0).setTileScale(width / 1440, height / 810).setDepth(-15).setTint(0x9e3545);
-        this.parallaxLayers.push({ sprite: homes, factor: 0.18 }, { sprite: spires, factor: 0.34 });
+        const homes = this.add.tileSprite(width / 2, height / 2, width, height, "bg_alien_homes")
+          .setScrollFactor(0).setDepth(-20).setTint(0xd46a7a);
+        const spires = this.add.tileSprite(width / 2, height / 2, width, height, "bg_far_spires")
+          .setScrollFactor(0).setDepth(-15).setTint(0x9e3545);
+        this.parallaxLayers.push(
+          { sprite: homes, factor: 0.18, yOff: 8 },
+          { sprite: spires, factor: 0.34, yOff: 26 }
+        );
       }
     }
 
     // Ambient floating red embers
     this.add.particles(0, 0, "fx_particle", {
-      x: { min: 0, max: width },
-      y: height + 10,
+      x: { min: -200, max: 1600 },
+      y: 740,
       lifespan: 3800,
       speedY: { min: -70, max: -25 },
       speedX: { min: -25, max: 15 },
@@ -128,9 +184,8 @@ export class GameScene extends Phaser.Scene {
       blendMode: "ADD",
     }).setScrollFactor(0).setDepth(-10);
 
-    // Dark cave atmosphere overlay for Act II & cave levels
     if (this.levelData.darkCave) {
-      this.add.rectangle(width / 2, height / 2, width, height, 0x050103, 0.26)
+      this.caveOverlay = this.add.rectangle(width / 2, height / 2, width, height, 0x050103, 0.26)
         .setScrollFactor(0)
         .setDepth(18);
     }
@@ -146,17 +201,14 @@ export class GameScene extends Phaser.Scene {
 
     const gy = this.levelData.groundY;
 
-    // Ground segments
+    // Ground segments (deep visual fill so portrait mode has obsidian earth all the way down)
     for (const seg of this.levelData.groundSegments) {
-      const visual = this.add.tileSprite(seg.x + seg.w / 2, gy + 54, seg.w, 108, "ground_tile")
-        .setDepth(2);
-      // Dark obsidian bevel line along top edge
+      this.add.tileSprite(seg.x + seg.w / 2, gy + 260, seg.w, 520, "ground_tile").setDepth(2);
       this.add.rectangle(seg.x + seg.w / 2, gy + 2, seg.w, 4, 0x8c1b29, 0.75).setDepth(3);
 
       const zone = this.add.zone(seg.x + seg.w / 2, gy + 54, seg.w, 108);
       this.physics.add.existing(zone, true);
       this.groundGroup.add(zone);
-      void visual;
     }
 
     // Elevated static platforms
@@ -214,15 +266,16 @@ export class GameScene extends Phaser.Scene {
     this.respawnX = 160;
     this.respawnY = this.levelData.groundY - 40;
 
-    this.player = this.physics.add.sprite(this.respawnX, this.respawnY, "hero_zaryn");
+    this.player = this.physics.add.sprite(this.respawnX, this.respawnY, "hero_zaryn_sheet", 0);
     this.player.setOrigin(0.5, 1);
-    this.player.setScale(0.68);
+    this.player.setScale(0.66);
     this.player.setDepth(10);
     this.player.setCollideWorldBounds(true);
 
-    // Trim body and sink sprite ~2px into ground
-    this.player.body.setSize(48, 152);
-    this.player.body.setOffset(40, 36);
+    // Trim body cleanly to Zaryn's core inside 192x208 frame & sink ~2px into ground
+    this.player.body.setSize(52, 154);
+    this.player.body.setOffset(70, 50);
+    this.player.play("zaryn_idle");
 
     this.playerStats = {
       hp: 100,
@@ -230,6 +283,8 @@ export class GameScene extends Phaser.Scene {
       energy: 100,
       maxEnergy: 100,
       facing: 1,
+      baseScale: 0.66,
+      flipEase: 1.0,
       jumpsLeft: 2,
       coyoteTimer: 0,
       jumpBuffer: 0,
@@ -237,7 +292,11 @@ export class GameScene extends Phaser.Scene {
       specialCooldown: 0,
       invulnTimer: 0,
       attackAnimTimer: 0,
-      bobTime: 0,
+      castAnimTimer: 0,
+      hurtAnimTimer: 0,
+      landAnimTimer: 0,
+      dustTimer: 0,
+      capeTrailTimer: 0,
       wasOnFloor: false,
     };
   }
@@ -247,7 +306,8 @@ export class GameScene extends Phaser.Scene {
 
     for (const e of this.levelData.enemies) {
       const cfg = ENEMY_CONFIGS[e.key] || ENEMY_CONFIGS.grunt_1;
-      const sprite = this.enemyGroup.create(e.x, e.y, e.key);
+      const texKey = cfg.animated ? `${e.key}_sheet` : e.key;
+      const sprite = this.enemyGroup.create(e.x, e.y, texKey, 0);
       sprite.setOrigin(0.5, 1);
       sprite.setScale(cfg.scale);
       sprite.setDepth(8);
@@ -264,6 +324,7 @@ export class GameScene extends Phaser.Scene {
       const hp = Math.round(cfg.hp * e.levelScale);
       sprite.setData("ai", {
         key: e.key,
+        animated: cfg.animated,
         hp,
         maxHp: hp,
         speed: cfg.speed * (0.94 + Math.min(0.35, (this.levelId - 1) * 0.015)),
@@ -318,12 +379,10 @@ export class GameScene extends Phaser.Scene {
     this.physics.add.collider(this.enemyGroup, this.groundGroup);
     this.physics.add.collider(this.enemyGroup, this.platformGroup);
 
-    // Player touches spikes
     this.physics.add.overlap(this.player, this.spikeGroup, () => {
       this.damagePlayer(18, this.player.x < 100 ? 1 : -this.playerStats.facing);
     });
 
-    // Player touches checkpoint
     this.physics.add.overlap(this.player, this.checkpointGroup, (_, shrine) => {
       if (shrine.getData("activated")) return;
       shrine.setData("activated", true);
@@ -339,7 +398,6 @@ export class GameScene extends Phaser.Scene {
       this.emitHud();
     });
 
-    // Player collects pickups
     this.physics.add.overlap(this.player, this.pickupGroup, (_, item) => {
       const kind = item.getData("kind");
       if (kind === "health") {
@@ -357,7 +415,6 @@ export class GameScene extends Phaser.Scene {
       this.emitHud();
     });
 
-    // Player touches enemies
     this.physics.add.overlap(this.player, this.enemyGroup, (_, enemy) => {
       if (!enemy.active) return;
       const ai = enemy.getData("ai");
@@ -365,7 +422,6 @@ export class GameScene extends Phaser.Scene {
       this.damagePlayer(ai ? ai.dmg : 15, pushDir);
     });
 
-    // Crystal bolts hit enemies
     this.physics.add.overlap(this.playerBolts, this.enemyGroup, (bolt, enemy) => {
       if (!bolt.active || !enemy.active) return;
       const hitSet = bolt.getData("hitSet");
@@ -378,7 +434,6 @@ export class GameScene extends Phaser.Scene {
       if (pierce < 0) bolt.destroy();
     });
 
-    // Enemy projectiles hit player
     this.physics.add.overlap(this.player, this.enemyShots, (_, shot) => {
       if (!shot.active) return;
       const dmg = shot.getData("dmg") || 16;
@@ -387,7 +442,6 @@ export class GameScene extends Phaser.Scene {
       this.damagePlayer(dmg, pushDir);
     });
 
-    // Falling rocks hit player or ground
     this.physics.add.overlap(this.player, this.fallingRocks, (_, rock) => {
       if (!rock.active) return;
       this.burstParticles(rock.x, rock.y, 0x992233, 10);
@@ -399,7 +453,6 @@ export class GameScene extends Phaser.Scene {
       rock.destroy();
     });
 
-    // Portal clears level
     this.physics.add.overlap(this.player, this.portal, () => {
       if (!this.portal.visible || this.isLevelComplete) return;
       this.completeLevel();
@@ -459,21 +512,44 @@ export class GameScene extends Phaser.Scene {
       const cfg = mp.getData("cfg");
       const nx = cfg.x + Math.sin(this.elapsed * cfg.speed + cfg.phase) * cfg.dx;
       const ny = cfg.y + Math.sin(this.elapsed * cfg.speed + cfg.phase) * cfg.dy;
-      const vx = (nx - cfg.prevX) / Math.max(0.001, dt);
-      const vy = (ny - cfg.prevY) / Math.max(0.001, dt);
       mp.setPosition(nx, ny);
       mp.body.updateFromGameObject();
 
-      // Carry player smoothly if standing on platform
       if (this.player.body.touching.down && mp.body.touching.up) {
         this.player.x += nx - cfg.prevX;
         this.player.y += ny - cfg.prevY;
       }
       cfg.prevX = nx;
       cfg.prevY = ny;
-      void vx;
-      void vy;
     }
+    void dt;
+  }
+
+  spawnDust(x, y, count = 4, spreadX = 60) {
+    const p = this.add.particles(x, y, "fx_dust", {
+      speedX: { min: -spreadX, max: spreadX },
+      speedY: { min: -55, max: -12 },
+      scale: { start: 0.55, end: 0.1 },
+      alpha: { start: 0.65, end: 0 },
+      lifespan: 340,
+      emitting: false,
+    }).setDepth(9);
+    p.explode(count);
+    this.time.delayedCall(400, () => p.destroy());
+  }
+
+  spawnCapeWisp(x, y, facing) {
+    const p = this.add.particles(x - facing * 22, y - 56, "fx_particle", {
+      speedX: { min: -facing * 70, max: -facing * 20 },
+      speedY: { min: -20, max: 20 },
+      scale: { start: 0.42, end: 0 },
+      alpha: { start: 0.35, end: 0 },
+      tint: [0x2a48a8, 0x4f7df5, 0x6ee7ff],
+      lifespan: 240,
+      emitting: false,
+    }).setDepth(9);
+    p.explode(2);
+    this.time.delayedCall(280, () => p.destroy());
   }
 
   updatePlayer(dt) {
@@ -481,7 +557,7 @@ export class GameScene extends Phaser.Scene {
     const body = this.player.body;
     const onFloor = body.blocked.down || body.touching.down;
 
-    // Recharge special crystal energy passively
+    // Passive Crystal Energy recharge
     if (st.energy < st.maxEnergy) {
       st.energy = Math.min(st.maxEnergy, st.energy + 9.5 * dt);
       this.events.emit("hud-energy", st.energy, st.maxEnergy);
@@ -490,21 +566,30 @@ export class GameScene extends Phaser.Scene {
     if (st.attackCooldown > 0) st.attackCooldown -= dt;
     if (st.specialCooldown > 0) st.specialCooldown -= dt;
     if (st.attackAnimTimer > 0) st.attackAnimTimer -= dt;
+    if (st.castAnimTimer > 0) st.castAnimTimer -= dt;
+    if (st.hurtAnimTimer > 0) st.hurtAnimTimer -= dt;
+    if (st.landAnimTimer > 0) st.landAnimTimer -= dt;
+
     if (st.invulnTimer > 0) {
       st.invulnTimer -= dt;
-      this.player.setAlpha(Math.sin(this.elapsed * 42) > 0 ? 1 : 0.4);
+      this.player.setAlpha(Math.sin(this.elapsed * 42) > 0 ? 1 : 0.45);
       if (st.invulnTimer <= 0) this.player.setAlpha(1);
     }
 
+    // Landing detection: dust burst + brief squash frame
     if (onFloor) {
-      if (!st.wasOnFloor) {
-        // Subtle landing squash
-        this.player.setScale(0.75, 0.62);
+      if (!st.wasOnFloor && body.velocity.y >= 0) {
+        st.landAnimTimer = 0.11;
+        this.spawnDust(this.player.x, this.player.y - 4, 7, 95);
       }
       st.coyoteTimer = 0.12;
       st.jumpsLeft = 2;
     } else {
       st.coyoteTimer = Math.max(0, st.coyoteTimer - dt);
+      // Faster fall gravity for snappy, weighty platforming feel
+      if (body.velocity.y > 0) {
+        body.setVelocityY(Math.min(920, body.velocity.y + 620 * dt));
+      }
     }
     st.wasOnFloor = onFloor;
 
@@ -534,43 +619,62 @@ export class GameScene extends Phaser.Scene {
       st.jumpBuffer = Math.max(0, st.jumpBuffer - dt);
     }
 
-    const moveSpeed = 325;
-    if (moveLeft && !moveRight) {
-      body.setVelocityX(-moveSpeed);
-      st.facing = -1;
-      this.player.setFlipX(true);
-    } else if (moveRight && !moveLeft) {
-      body.setVelocityX(moveSpeed);
-      st.facing = 1;
-      this.player.setFlipX(false);
+    // Smooth acceleration / deceleration & responsive air control
+    const maxRunSpeed = 350;
+    const accel = onFloor ? 2250 : 1550;
+    const decel = onFloor ? 2600 : 620;
+    let vx = body.velocity.x;
+    const inputDir = (moveRight ? 1 : 0) - (moveLeft ? 1 : 0);
+
+    if (inputDir !== 0) {
+      // Extra turning boost when reversing direction on ground
+      const turnBoost = onFloor && vx !== 0 && Math.sign(vx) !== inputDir ? 1.8 : 1.0;
+      vx += inputDir * accel * turnBoost * dt;
+      vx = Phaser.Math.Clamp(vx, -maxRunSpeed, maxRunSpeed);
+
+      if (inputDir !== st.facing) {
+        st.facing = inputDir;
+        st.flipEase = 0.55; // Smooth visual turn-around squash
+        this.player.setFlipX(st.facing < 0);
+        if (onFloor && Math.abs(body.velocity.x) > 120) {
+          this.spawnDust(this.player.x, this.player.y - 4, 4, 65);
+        }
+      }
     } else {
-      body.setVelocityX(body.velocity.x * Math.pow(0.0008, dt));
-      if (Math.abs(body.velocity.x) < 12) body.setVelocityX(0);
+      const drop = decel * dt;
+      if (Math.abs(vx) <= drop) vx = 0;
+      else vx -= Math.sign(vx) * drop;
     }
+    body.setVelocityX(vx);
+
+    // Smooth facing flip recovery
+    st.flipEase = Phaser.Math.Linear(st.flipEase, 1.0, Math.min(1, dt * 22));
+    this.player.setScale(st.baseScale * st.flipEase, st.baseScale);
 
     // Jump & Double Jump
     if (st.jumpBuffer > 0) {
       if (st.coyoteTimer > 0) {
-        body.setVelocityY(-610);
+        body.setVelocityY(-625);
         st.coyoteTimer = 0;
         st.jumpsLeft = 1;
         st.jumpBuffer = 0;
-        this.player.setScale(0.62, 0.75);
+        st.landAnimTimer = 0;
+        this.spawnDust(this.player.x, this.player.y - 4, 5, 70);
         sfx.jump();
       } else if (st.jumpsLeft > 0) {
-        body.setVelocityY(-555);
+        body.setVelocityY(-565);
         st.jumpsLeft = 0;
         st.jumpBuffer = 0;
-        this.player.setScale(0.6, 0.76);
-        this.burstParticles(this.player.x, this.player.y - 10, 0x6ee7ff, 8);
+        st.landAnimTimer = 0;
+        this.burstParticles(this.player.x, this.player.y - 12, 0x6ee7ff, 8);
         sfx.doubleJump();
       }
     }
 
-    // Variable jump height when releasing early
+    // Variable jump height when releasing jump early
     const jumpHeld = this.touchInput.jumpHeld || this.keys?.up.isDown || this.keys?.w.isDown || this.keys?.space.isDown;
-    if (!jumpHeld && body.velocity.y < -240) {
-      body.setVelocityY(body.velocity.y * 0.88);
+    if (!jumpHeld && body.velocity.y < -220) {
+      body.setVelocityY(body.velocity.y * Math.pow(0.08, dt));
     }
 
     // Spear melee attack
@@ -589,21 +693,46 @@ export class GameScene extends Phaser.Scene {
       this.touchInput.specialPressed = false;
     }
 
-    // Procedural single-frame animation (bob, tilt, squash/stretch recovery)
-    const speedRatio = Math.abs(body.velocity.x) / moveSpeed;
-    if (onFloor && speedRatio > 0.15) {
-      st.bobTime += dt * 13;
-      const targetSx = 0.68 + Math.sin(st.bobTime) * 0.025;
-      const targetSy = 0.68 - Math.sin(st.bobTime) * 0.03;
-      this.player.scaleX = Phaser.Math.Linear(this.player.scaleX, targetSx, 0.28);
-      this.player.scaleY = Phaser.Math.Linear(this.player.scaleY, targetSy, 0.28);
-      this.player.angle = Phaser.Math.Linear(this.player.angle, st.facing * 5 * speedRatio, 0.25);
+    // Running boot dust & flowing cape wisps
+    const absVx = Math.abs(body.velocity.x);
+    if (onFloor && absVx > 160) {
+      st.dustTimer -= dt;
+      if (st.dustTimer <= 0) {
+        st.dustTimer = 0.16;
+        this.spawnDust(this.player.x - st.facing * 12, this.player.y - 4, 2, 40);
+      }
+    }
+    if (absVx > 190 || !onFloor) {
+      st.capeTrailTimer -= dt;
+      if (st.capeTrailTimer <= 0) {
+        st.capeTrailTimer = 0.09;
+        this.spawnCapeWisp(this.player.x, this.player.y, st.facing);
+      }
+    }
+
+    // Animation state machine
+    let desiredAnim = "zaryn_idle";
+    if (st.hurtAnimTimer > 0) {
+      desiredAnim = "zaryn_hurt";
+    } else if (st.castAnimTimer > 0) {
+      desiredAnim = "zaryn_cast";
+    } else if (st.attackAnimTimer > 0) {
+      desiredAnim = "zaryn_attack";
+    } else if (!onFloor) {
+      desiredAnim = body.velocity.y < 40 ? "zaryn_jump" : "zaryn_fall";
+    } else if (st.landAnimTimer > 0 && absVx < 140) {
+      desiredAnim = "zaryn_land";
+    } else if (absVx > 28) {
+      desiredAnim = "zaryn_run";
+    }
+
+    if (this.player.anims.currentAnim?.key !== desiredAnim) {
+      this.player.play(desiredAnim, true);
+    }
+    if (desiredAnim === "zaryn_run") {
+      this.player.anims.timeScale = Phaser.Math.Clamp(absVx / maxRunSpeed, 0.55, 1.2);
     } else {
-      this.player.scaleX = Phaser.Math.Linear(this.player.scaleX, 0.68, 0.2);
-      this.player.scaleY = Phaser.Math.Linear(this.player.scaleY, 0.68, 0.2);
-      const airTilt = !onFloor ? st.facing * Phaser.Math.Clamp(body.velocity.y * 0.014, -8, 8) : 0;
-      const atkTilt = st.attackAnimTimer > 0 ? st.facing * 12 : 0;
-      this.player.angle = Phaser.Math.Linear(this.player.angle, airTilt + atkTilt, 0.28);
+      this.player.anims.timeScale = 1.0;
     }
 
     // Pit fall check
@@ -627,14 +756,13 @@ export class GameScene extends Phaser.Scene {
   performSpearAttack() {
     const st = this.playerStats;
     st.attackCooldown = 0.28;
-    st.attackAnimTimer = 0.16;
+    st.attackAnimTimer = 0.2;
     sfx.spear();
 
     const dir = st.facing;
-    const hitX = this.player.x + dir * 64;
-    const hitY = this.player.y - 64;
+    const hitX = this.player.x + dir * 68;
+    const hitY = this.player.y - 66;
 
-    // Glowing spear slash visual
     const slash = this.add.image(hitX, hitY, "fx_slash")
       .setFlipX(dir < 0)
       .setScale(0.95)
@@ -650,8 +778,7 @@ export class GameScene extends Phaser.Scene {
       onComplete: () => slash.destroy(),
     });
 
-    // Hitbox check against enemies & boss
-    const hitRect = new Phaser.Geom.Rectangle(hitX - 66, hitY - 58, 132, 116);
+    const hitRect = new Phaser.Geom.Rectangle(hitX - 68, hitY - 58, 136, 116);
     const allTargets = [...this.enemyGroup.getChildren()];
     if (this.bossEntity && this.bossEntity.active) allTargets.push(this.bossEntity);
 
@@ -677,11 +804,11 @@ export class GameScene extends Phaser.Scene {
     }
     st.energy -= 32;
     st.specialCooldown = 0.48;
-    st.attackAnimTimer = 0.2;
+    st.castAnimTimer = 0.22;
     sfx.crystalBolt();
 
     const dir = st.facing;
-    const bolt = this.playerBolts.create(this.player.x + dir * 52, this.player.y - 68, "fx_crystal_bolt");
+    const bolt = this.playerBolts.create(this.player.x + dir * 56, this.player.y - 68, "fx_crystal_bolt");
     bolt.setFlipX(dir < 0);
     bolt.setDepth(12);
     bolt.setBlendMode("ADD");
@@ -690,7 +817,7 @@ export class GameScene extends Phaser.Scene {
     bolt.setData("hitSet", new Set());
     bolt.setData("born", this.elapsed);
 
-    this.burstParticles(this.player.x + dir * 44, this.player.y - 68, 0x6ee7ff, 8);
+    this.burstParticles(this.player.x + dir * 48, this.player.y - 68, 0x6ee7ff, 8);
     this.emitHud();
   }
 
@@ -715,7 +842,6 @@ export class GameScene extends Phaser.Scene {
       }
 
       if (ai.flyer) {
-        // Floating void-jellyfish swoop & plasma spit
         const targetX = dist < 440 ? px : (ai.minX + ai.maxX) * 0.5 + Math.sin(this.elapsed * 1.4 + ai.bobPhase) * 140;
         const targetY = dist < 320 ? Math.min(this.levelData.groundY - 70, py - 90) : ai.homeY + Math.sin(this.elapsed * 2.6 + ai.bobPhase) * 34;
         const dx = targetX - enemy.x;
@@ -726,7 +852,6 @@ export class GameScene extends Phaser.Scene {
         );
         enemy.setFlipX(dx < 0);
       } else {
-        // Ground patrol or chase
         if (dist < 430 && Math.abs(py - enemy.y) < 150) {
           const chaseDir = px < enemy.x ? -1 : 1;
           if (ai.ranged && dist < 240) {
@@ -743,17 +868,25 @@ export class GameScene extends Phaser.Scene {
         }
       }
 
-      // Procedural bob animation
       const moving = Math.abs(enemy.body.velocity.x) > 15;
-      const b = ai.baseScale;
-      if (moving) {
-        const wave = Math.sin(this.elapsed * 10 + ai.bobPhase);
-        enemy.setScale(b + wave * 0.02, b - wave * 0.025);
+      if (ai.animated) {
+        const walkKey = `${ai.key}_walk`;
+        if (moving) {
+          if (enemy.anims.currentAnim?.key !== walkKey) enemy.play(walkKey, true);
+        } else {
+          enemy.anims.stop();
+          enemy.setFrame(0);
+        }
       } else {
-        enemy.setScale(b, b);
+        const b = ai.baseScale;
+        if (moving) {
+          const wave = Math.sin(this.elapsed * 10 + ai.bobPhase);
+          enemy.setScale(b + wave * 0.02, b - wave * 0.025);
+        } else {
+          enemy.setScale(b, b);
+        }
       }
 
-      // Ranged enemies fire crimson plasma orbs
       if (ai.ranged && dist < 520) {
         ai.shootCd -= dt;
         if (ai.shootCd <= 0) {
@@ -851,7 +984,6 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    // Phase 2 rage at 50% HP
     if (!st.enraged && st.hp <= st.maxHp * 0.5) {
       st.enraged = true;
       st.phase = 2;
@@ -866,19 +998,16 @@ export class GameScene extends Phaser.Scene {
     const dir = px < boss.x ? -1 : 1;
     boss.setFlipX(dir < 0);
 
-    // Arena clamp for boss
     const minX = this.levelData.arenaStart + 60;
     const maxX = this.levelData.length - 80;
     if (boss.x < minX) boss.x = minX;
     if (boss.x > maxX) boss.x = maxX;
 
-    // Hover movement for Abyssal Maw
     if (st.type === "maw") {
       const hoverX = Phaser.Math.Clamp(px + Math.sin(this.elapsed * 1.4) * 260, minX, maxX);
       const hoverY = this.levelData.groundY - 220 + Math.sin(this.elapsed * 2.5) * 65;
       boss.body.setVelocity((hoverX - boss.x) * 1.7, (hoverY - boss.y) * 2.0);
     } else {
-      // Gentle pursuit between attacks
       const dist = Math.abs(px - boss.x);
       if (dist > 170) {
         boss.body.setVelocityX(Phaser.Math.Linear(boss.body.velocity.x, dir * st.speed * (st.enraged ? 1.25 : 0.9), 0.08));
@@ -887,7 +1016,6 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    // Subtle boss breathing animation
     const pulse = Math.sin(this.elapsed * (st.enraged ? 9 : 5)) * 0.025;
     boss.setScale(st.scale + pulse, st.scale - pulse);
 
@@ -899,11 +1027,9 @@ export class GameScene extends Phaser.Scene {
 
     if (st.type === "leviathan") {
       if (roll < 0.5) {
-        // Charge dash
         boss.body.setVelocityX(dir * 460);
         st.actionTimer = 1.5 * rate;
       } else {
-        // Leap & dual shockwave
         boss.body.setVelocity(dir * 260, -580);
         this.time.delayedCall(620, () => {
           if (!boss.active) return;
@@ -914,7 +1040,6 @@ export class GameScene extends Phaser.Scene {
         st.actionTimer = 2.1 * rate;
       }
     } else if (st.type === "maw") {
-      // 5-way radial crimson burst
       for (let i = -2; i <= 2; i++) {
         const a = Phaser.Math.Angle.Between(boss.x, boss.y - 60, px, py - 50) + i * 0.24;
         this.fireEnemyOrb(boss.x, boss.y - 60, boss.x + Math.cos(a) * 200, boss.y - 60 + Math.sin(a) * 200, 340, 18);
@@ -922,7 +1047,6 @@ export class GameScene extends Phaser.Scene {
       st.actionTimer = 1.9 * rate;
     } else if (st.type === "general") {
       if (roll < 0.45) {
-        // Triple red energy slash wave
         for (let i = 0; i < 3; i++) {
           this.time.delayedCall(i * 150, () => {
             if (!boss.active) return;
@@ -931,13 +1055,11 @@ export class GameScene extends Phaser.Scene {
         }
         st.actionTimer = 2.0 * rate;
       } else {
-        // Shield dash lunge
         boss.body.setVelocity(dir * 520, -240);
         st.actionTimer = 1.6 * rate;
       }
     } else if (st.type === "princess") {
       if (roll < 0.48) {
-        // Shadow-blink teleport across arena
         this.burstParticles(boss.x, boss.y - 90, 0xff2a55, 16);
         const nx = Phaser.Math.Clamp(px + (Math.random() < 0.5 ? 260 : -260), minX, maxX);
         boss.setPosition(nx, this.levelData.groundY - 12);
@@ -945,7 +1067,6 @@ export class GameScene extends Phaser.Scene {
         this.fireEnemyOrb(boss.x, boss.y - 100, px, py - 60, 420, 20);
         st.actionTimer = 1.5 * rate;
       } else {
-        // Fan of 4 crimson orbs
         for (let i = -1.5; i <= 1.5; i += 1) {
           const a = Phaser.Math.Angle.Between(boss.x, boss.y - 90, px, py - 50) + i * 0.18;
           this.fireEnemyOrb(boss.x, boss.y - 90, boss.x + Math.cos(a) * 200, boss.y - 90 + Math.sin(a) * 200, 390, 18);
@@ -954,7 +1075,6 @@ export class GameScene extends Phaser.Scene {
       }
     } else if (st.type === "queen") {
       if (roll < 0.5) {
-        // Crimson barrage from above
         for (let i = 0; i < 5; i++) {
           const rx = Phaser.Math.Clamp(px - 220 + i * 110, minX, maxX);
           this.time.delayedCall(i * 110, () => {
@@ -964,7 +1084,6 @@ export class GameScene extends Phaser.Scene {
         }
         st.actionTimer = 2.1 * rate;
       } else {
-        // Sweeping dark-crystal fan
         for (let i = -2; i <= 2; i++) {
           const a = Phaser.Math.Angle.Between(boss.x, boss.y - 120, px, py - 60) + i * 0.2;
           this.fireEnemyOrb(boss.x, boss.y - 120, boss.x + Math.cos(a) * 200, boss.y - 120 + Math.sin(a) * 200, 410, 20, "fx_boss_wave");
@@ -972,14 +1091,11 @@ export class GameScene extends Phaser.Scene {
         st.actionTimer = 1.9 * rate;
       }
     } else if (st.type === "king") {
-      // Final Boss: King Kthar
       if (roll < 0.34) {
-        // Royal cleave dash + wave
         boss.body.setVelocity(dir * 540, -180);
         this.fireEnemyOrb(boss.x, boss.y - 110, px, py - 60, 480, 24, "fx_boss_wave");
         st.actionTimer = 1.5 * rate;
       } else if (roll < 0.68) {
-        // Red-Sun meteor rain
         const count = st.enraged ? 7 : 5;
         for (let i = 0; i < count; i++) {
           const rx = minX + ((maxX - minX) * (i + 0.5)) / count;
@@ -990,7 +1106,6 @@ export class GameScene extends Phaser.Scene {
         }
         st.actionTimer = 2.0 * rate;
       } else {
-        // 8-way Dark Crown radial nova
         const rays = st.enraged ? 10 : 6;
         for (let i = 0; i < rays; i++) {
           const a = (Math.PI * 2 * i) / rays;
@@ -1007,7 +1122,6 @@ export class GameScene extends Phaser.Scene {
       rz.timer -= dt;
       if (rz.timer <= 0) {
         rz.timer = rz.cooldown;
-        // Brief warning indicator at ceiling
         const warn = this.add.circle(rz.x, 38, 12, 0xff3048, 0.85).setDepth(15);
         this.tweens.add({
           targets: warn,
@@ -1028,12 +1142,12 @@ export class GameScene extends Phaser.Scene {
   }
 
   cleanupProjectiles() {
-    const camLeft = this.cameras.main.scrollX - 200;
-    const camRight = this.cameras.main.scrollX + 1480;
+    const camLeft = this.cameras.main.scrollX - 240;
+    const camRight = this.cameras.main.scrollX + 1800;
     for (const grp of [this.playerBolts, this.enemyShots]) {
       for (const s of grp.getChildren()) {
         const born = s.getData("born") || 0;
-        if (s.x < camLeft || s.x > camRight || s.y < -120 || s.y > 820 || this.elapsed - born > 4.2) {
+        if (s.x < camLeft || s.x > camRight || s.y < -200 || s.y > 900 || this.elapsed - born > 4.2) {
           s.destroy();
         }
       }
@@ -1054,7 +1168,6 @@ export class GameScene extends Phaser.Scene {
       this.score += ai.score;
       sfx.enemyDie();
       this.burstParticles(enemy.x, enemy.y - 54, 0xff2238, 16);
-      // 18% chance to drop a health or energy crystal
       if (Math.random() < 0.18) {
         const kind = Math.random() < 0.5 ? "health" : "energy";
         const drop = this.pickupGroup.create(enemy.x, enemy.y - 26, kind === "health" ? "fx_health" : "fx_energy");
@@ -1108,8 +1221,9 @@ export class GameScene extends Phaser.Scene {
 
     st.hp = Math.max(0, st.hp - amount);
     st.invulnTimer = 1.05;
+    st.hurtAnimTimer = 0.25;
     this.player.setTint(0xff3344);
-    this.time.delayedCall(140, () => {
+    this.time.delayedCall(150, () => {
       if (this.player?.active) this.player.clearTint();
     });
     if (pushDir !== 0) {

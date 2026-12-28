@@ -1,4 +1,5 @@
 import { sfx } from "../audio.js";
+import { getSafeInsets, isFullscreen, toggleFullscreen } from "../fullscreen.js";
 
 export class UIScene extends Phaser.Scene {
   constructor() {
@@ -10,14 +11,15 @@ export class UIScene extends Phaser.Scene {
   }
 
   create() {
-    const { width, height } = this.scale;
+    this.lastHud = null;
+    this.createTopHud();
+    this.createBossBar();
+    this.createTouchControls();
+    this.createOverlays();
 
-    this.createTopHud(width);
-    this.createBossBar(width);
-    this.createTouchControls(width, height);
-    this.createOverlays(width, height);
+    this.layout(this.scale.width, this.scale.height);
+    this.scale.on("resize", this.onResize, this);
 
-    // Subscribe to GameScene events
     const gs = this.gameScene;
     gs.events.on("hud-update", this.onHudUpdate, this);
     gs.events.on("hud-energy", this.onEnergyUpdate, this);
@@ -28,6 +30,7 @@ export class UIScene extends Phaser.Scene {
     gs.events.on("toast", this.showToast, this);
 
     this.events.once("shutdown", () => {
+      this.scale.off("resize", this.onResize, this);
       gs.events.off("hud-update", this.onHudUpdate, this);
       gs.events.off("hud-energy", this.onEnergyUpdate, this);
       gs.events.off("pause-changed", this.onPauseChanged, this);
@@ -40,138 +43,154 @@ export class UIScene extends Phaser.Scene {
     gs.emitHud();
   }
 
-  createTopHud(width) {
-    // Top-left panel
-    this.add.rectangle(168, 56, 308, 86, 0x0d0407, 0.78)
-      .setStrokeStyle(2, 0x7d1622);
+  onResize(gameSize) {
+    this.layout(gameSize.width, gameSize.height);
+  }
 
-    this.levelText = this.add.text(28, 20, "LV 1 • Crimson Horizon", {
+  createTopHud() {
+    // Top-left panel container (origin at top-left of panel)
+    this.hudPanel = this.add.container(0, 0).setDepth(20);
+    this.hudBg = this.add.rectangle(136, 38, 272, 76, 0x0d0407, 0.78)
+      .setStrokeStyle(2, 0x7d1622);
+    this.levelText = this.add.text(12, 8, "LV 1 • Crimson Horizon", {
       fontFamily: "'Cinzel', Georgia, serif",
-      fontSize: "15px",
+      fontSize: "13px",
       fontStyle: "bold",
       color: "#f2d6d9",
     });
 
-    // HP Bar
-    this.add.text(28, 43, "HP", {
+    this.hpLabel = this.add.text(12, 30, "HP", {
       fontFamily: "'Cinzel', Georgia, serif",
-      fontSize: "13px",
+      fontSize: "12px",
       color: "#ff8c99",
     });
-    this.add.rectangle(178, 50, 224, 14, 0x260a0e).setStrokeStyle(1, 0x8f1d28);
-    this.hpFill = this.add.rectangle(68, 50, 220, 10, 0xd92638).setOrigin(0, 0.5);
+    this.hpBg = this.add.rectangle(152, 36, 206, 13, 0x260a0e).setStrokeStyle(1, 0x8f1d28);
+    this.hpFill = this.add.rectangle(51, 36, 202, 9, 0xd92638).setOrigin(0, 0.5);
 
-    // Special Crystal Energy Bar
-    this.add.text(28, 66, "SP", {
+    this.spLabel = this.add.text(12, 51, "SP", {
       fontFamily: "'Cinzel', Georgia, serif",
-      fontSize: "13px",
+      fontSize: "12px",
       color: "#7dd3fc",
     });
-    this.add.rectangle(178, 73, 224, 12, 0x091a26).setStrokeStyle(1, 0x1d6c8f);
-    this.spFill = this.add.rectangle(68, 73, 220, 8, 0x38bdf8).setOrigin(0, 0.5);
+    this.spBg = this.add.rectangle(152, 57, 206, 11, 0x091a26).setStrokeStyle(1, 0x1d6c8f);
+    this.spFill = this.add.rectangle(51, 57, 202, 7, 0x38bdf8).setOrigin(0, 0.5);
 
-    // Score & Pause Top-Right
-    this.scoreText = this.add.text(width - 126, 26, "SCORE: 0", {
+    this.hudPanel.add([this.hudBg, this.levelText, this.hpLabel, this.hpBg, this.hpFill, this.spLabel, this.spBg, this.spFill]);
+
+    // Top-right controls: Score, Fullscreen, SFX, Pause icon
+    this.scoreText = this.add.text(0, 0, "SCORE: 0", {
       fontFamily: "'Cinzel', Georgia, serif",
-      fontSize: "19px",
+      fontSize: "17px",
       fontStyle: "bold",
       color: "#f2d6d9",
       stroke: "#000000",
       strokeThickness: 4,
-    }).setOrigin(1, 0);
+    }).setOrigin(1, 0).setDepth(20);
 
-    this.muteText = this.add.text(width - 126, 54, sfx.muted ? "SFX OFF" : "SFX ON", {
+    this.fsBtn = this.add.text(0, 0, isFullscreen(this) ? "EXIT FS" : "FULL", {
       fontFamily: "'Cinzel', Georgia, serif",
-      fontSize: "13px",
+      fontSize: "12px",
+      fontStyle: "bold",
+      color: "#f7e7e9",
+      backgroundColor: "#2d0b12",
+      padding: { x: 8, y: 4 },
+    }).setOrigin(1, 0).setInteractive({ useHandCursor: true }).setDepth(20);
+    this.fsBtn.on("pointerdown", async () => {
+      sfx.click();
+      await toggleFullscreen(this);
+      this.time.delayedCall(120, () => {
+        if (this.fsBtn?.active) {
+          this.fsBtn.setText(isFullscreen(this) ? "EXIT FS" : "FULL");
+        }
+      });
+    });
+
+    this.muteText = this.add.text(0, 0, sfx.muted ? "SFX OFF" : "SFX ON", {
+      fontFamily: "'Cinzel', Georgia, serif",
+      fontSize: "12px",
       color: "#c79ca2",
       backgroundColor: "#1b080c",
       padding: { x: 8, y: 4 },
-    }).setOrigin(1, 0).setInteractive({ useHandCursor: true });
+    }).setOrigin(1, 0).setInteractive({ useHandCursor: true }).setDepth(20);
     this.muteText.on("pointerdown", () => {
       const m = sfx.toggleMute();
       this.muteText.setText(m ? "SFX OFF" : "SFX ON");
       if (!m) sfx.click();
     });
 
-    const pauseIcon = this.add.image(width - 56, 52, "btn_pause_icon")
-      .setScale(0.76)
-      .setInteractive({ useHandCursor: true });
-    pauseIcon.on("pointerdown", () => {
+    this.pauseIcon = this.add.image(0, 0, "btn_pause_icon")
+      .setInteractive({ useHandCursor: true })
+      .setDepth(20);
+    this.pauseIcon.on("pointerdown", () => {
       sfx.click();
       this.gameScene.togglePause();
     });
 
-    // Floating toast & banner text
-    this.toastText = this.add.text(width / 2, 140, "", {
+    // Toast & Banner
+    this.toastText = this.add.text(0, 0, "", {
       fontFamily: "'Cinzel', Georgia, serif",
-      fontSize: "20px",
+      fontSize: "18px",
       fontStyle: "bold",
       color: "#7dd3fc",
       stroke: "#050d14",
       strokeThickness: 5,
-    }).setOrigin(0.5).setAlpha(0);
+    }).setOrigin(0.5).setAlpha(0).setDepth(22);
 
-    this.bannerGroup = this.add.container(width / 2, 230).setAlpha(0);
-    const bBg = this.add.rectangle(0, 0, 680, 96, 0x0b0204, 0.84).setStrokeStyle(2, 0xa81d2d);
-    this.bannerTitle = this.add.text(0, -16, "", {
+    this.bannerGroup = this.add.container(0, 0).setAlpha(0).setDepth(22);
+    this.bannerBg = this.add.rectangle(0, 0, 560, 82, 0x0b0204, 0.84).setStrokeStyle(2, 0xa81d2d);
+    this.bannerTitle = this.add.text(0, -14, "", {
       fontFamily: "'Cinzel Decorative', Georgia, serif",
-      fontSize: "30px",
+      fontSize: "26px",
       color: "#f7e7e9",
       stroke: "#5c0812",
       strokeThickness: 5,
     }).setOrigin(0.5);
-    this.bannerSub = this.add.text(0, 22, "", {
+    this.bannerSub = this.add.text(0, 20, "", {
       fontFamily: "'Cinzel', Georgia, serif",
-      fontSize: "16px",
+      fontSize: "14px",
       color: "#d9adb3",
     }).setOrigin(0.5);
-    this.bannerGroup.add([bBg, this.bannerTitle, this.bannerSub]);
+    this.bannerGroup.add([this.bannerBg, this.bannerTitle, this.bannerSub]);
   }
 
-  createBossBar(width) {
-    this.bossContainer = this.add.container(width / 2, 54).setVisible(false);
-    const bg = this.add.rectangle(0, 0, 480, 62, 0x100306, 0.86).setStrokeStyle(2, 0xd92638);
-    this.bossNameText = this.add.text(0, -15, "BOSS", {
+  createBossBar() {
+    this.bossContainer = this.add.container(0, 0).setVisible(false).setDepth(21);
+    const bg = this.add.rectangle(0, 0, 420, 56, 0x100306, 0.86).setStrokeStyle(2, 0xd92638);
+    this.bossNameText = this.add.text(0, -14, "BOSS", {
       fontFamily: "'Cinzel Decorative', Georgia, serif",
-      fontSize: "18px",
+      fontSize: "15px",
       color: "#ff6b7a",
     }).setOrigin(0.5);
-    const barBg = this.add.rectangle(0, 14, 436, 16, 0x26080d).setStrokeStyle(1, 0xa81d2d);
-    this.bossHpFill = this.add.rectangle(-216, 14, 432, 12, 0xff2a44).setOrigin(0, 0.5);
+    const barBg = this.add.rectangle(0, 12, 380, 14, 0x26080d).setStrokeStyle(1, 0xa81d2d);
+    this.bossHpFill = this.add.rectangle(-188, 12, 376, 10, 0xff2a44).setOrigin(0, 0.5);
     this.bossContainer.add([bg, this.bossNameText, barBg, this.bossHpFill]);
   }
 
-  createTouchControls(width, height) {
-    const scale = 0.72; // ~115x115 on 1280x720 canvas, full 160x160 texture hit area
-    const yBottom = height - 86;
-
-    // Left / Right movement buttons (bottom-left)
-    this.btnLeft = this.makeHoldButton(96, yBottom, "btn_left", scale, (down) => {
+  createTouchControls() {
+    this.btnLeft = this.makeHoldButton("btn_left", (down) => {
       this.gameScene.touchInput.left = down;
     });
-    this.btnRight = this.makeHoldButton(236, yBottom, "btn_right", scale, (down) => {
+    this.btnRight = this.makeHoldButton("btn_right", (down) => {
       this.gameScene.touchInput.right = down;
     });
-
-    // Jump, Attack, Special buttons (bottom-right)
-    this.btnAttack = this.makeActionButton(width - 236, yBottom, "btn_attack", scale, () => {
+    this.btnAttack = this.makeActionButton("btn_attack", () => {
       this.gameScene.touchInput.attackPressed = true;
     });
-    this.btnJump = this.makeHoldButton(width - 96, yBottom, "btn_jump", scale, (down, justDown) => {
+    this.btnJump = this.makeHoldButton("btn_jump", (down, justDown) => {
       this.gameScene.touchInput.jumpHeld = down;
       if (justDown) this.gameScene.touchInput.jumpPressed = true;
     });
-    this.btnSpecial = this.makeActionButton(width - 156, yBottom - 118, "btn_special", scale * 0.92, () => {
+    this.btnSpecial = this.makeActionButton("btn_special", () => {
       this.gameScene.touchInput.specialPressed = true;
     });
   }
 
-  makeHoldButton(x, y, key, scale, onChange) {
+  makeHoldButton(key, onChange) {
     const activePointers = new Set();
-    const btn = this.add.image(x, y, key)
-      .setScale(scale)
+    const btn = this.add.image(0, 0, key)
       .setAlpha(0.88)
-      .setInteractive();
+      .setInteractive()
+      .setDepth(20);
 
     const release = (pointer) => {
       if (!activePointers.has(pointer.id)) return;
@@ -194,11 +213,11 @@ export class UIScene extends Phaser.Scene {
     return btn;
   }
 
-  makeActionButton(x, y, key, scale, onTrigger) {
-    const btn = this.add.image(x, y, key)
-      .setScale(scale)
+  makeActionButton(key, onTrigger) {
+    const btn = this.add.image(0, 0, key)
       .setAlpha(0.9)
-      .setInteractive();
+      .setInteractive()
+      .setDepth(20);
 
     btn.on("pointerdown", () => {
       btn.setTexture(`${key}_pressed`);
@@ -211,68 +230,65 @@ export class UIScene extends Phaser.Scene {
     return btn;
   }
 
-  createOverlays(width, height) {
-    // Pause overlay
+  createOverlays() {
     this.pauseOverlay = this.add.container(0, 0).setVisible(false).setDepth(30);
-    const dim = this.add.rectangle(width / 2, height / 2, width, height, 0x050103, 0.76).setInteractive();
-    const pTitle = this.add.text(width / 2, 175, "PAUSED", {
+    this.pauseDim = this.add.rectangle(0, 0, 1280, 720, 0x050103, 0.76).setInteractive();
+    this.pauseTitle = this.add.text(0, 0, "PAUSED", {
       fontFamily: "'Cinzel Decorative', Georgia, serif",
-      fontSize: "52px",
+      fontSize: "44px",
       color: "#f5dfe2",
       stroke: "#6b0a14",
       strokeThickness: 8,
     }).setOrigin(0.5);
-    const resumeBtn = this.makeMenuBtn(width / 2, 305, "btn_resume", 0.65, () => {
+    this.resumeBtn = this.makeMenuBtn("btn_resume", () => {
       sfx.click();
       this.gameScene.togglePause();
     });
-    const restartBtn = this.makeMenuBtn(width / 2, 415, "btn_restart", 0.65, () => {
+    this.restartBtn = this.makeMenuBtn("btn_restart", () => {
       sfx.click();
       this.gameScene.scene.restart({ levelId: this.gameScene.levelId, score: this.gameScene.score });
     });
-    const menuBtn = this.makeMenuBtn(width / 2, 525, "btn_menu", 0.65, () => {
+    this.menuBtn = this.makeMenuBtn("btn_menu", () => {
       sfx.click();
       this.gameScene.scene.stop("UIScene");
       this.gameScene.scene.start("TitleScene");
     });
-    this.pauseOverlay.add([dim, pTitle, resumeBtn, restartBtn, menuBtn]);
+    this.pauseOverlay.add([this.pauseDim, this.pauseTitle, this.resumeBtn, this.restartBtn, this.menuBtn]);
 
-    // End overlay (Game Over / Level Complete)
     this.endOverlay = this.add.container(0, 0).setVisible(false).setDepth(35);
-    const endDim = this.add.rectangle(width / 2, height / 2, width, height, 0x050103, 0.82).setInteractive();
-    this.endTitle = this.add.text(width / 2, 180, "", {
+    this.endDim = this.add.rectangle(0, 0, 1280, 720, 0x050103, 0.82).setInteractive();
+    this.endTitle = this.add.text(0, 0, "", {
       fontFamily: "'Cinzel Decorative', Georgia, serif",
-      fontSize: "52px",
+      fontSize: "42px",
       color: "#f5dfe2",
       stroke: "#7a0a16",
       strokeThickness: 8,
+      align: "center",
     }).setOrigin(0.5);
-    this.endSub = this.add.text(width / 2, 250, "", {
+    this.endSub = this.add.text(0, 0, "", {
       fontFamily: "'Cinzel', Georgia, serif",
-      fontSize: "24px",
+      fontSize: "20px",
       color: "#d9b4b9",
     }).setOrigin(0.5);
-
-    this.nextBtn = this.makeMenuBtn(width / 2, 355, "btn_start", 0.66, () => {
+    this.nextBtn = this.makeMenuBtn("btn_start", () => {
       sfx.click();
       const nextId = Math.min(25, this.gameScene.levelId + 1);
       this.gameScene.scene.restart({ levelId: nextId, score: this.gameScene.score });
     });
-    this.retryBtn = this.makeMenuBtn(width / 2, 355, "btn_restart", 0.66, () => {
+    this.retryBtn = this.makeMenuBtn("btn_restart", () => {
       sfx.click();
       this.gameScene.scene.restart({ levelId: this.gameScene.levelId, score: 0 });
     });
-    this.endMenuBtn = this.makeMenuBtn(width / 2, 470, "btn_menu", 0.64, () => {
+    this.endMenuBtn = this.makeMenuBtn("btn_menu", () => {
       sfx.click();
       this.gameScene.scene.stop("UIScene");
       this.gameScene.scene.start("TitleScene");
     });
-    this.endOverlay.add([endDim, this.endTitle, this.endSub, this.nextBtn, this.retryBtn, this.endMenuBtn]);
+    this.endOverlay.add([this.endDim, this.endTitle, this.endSub, this.nextBtn, this.retryBtn, this.endMenuBtn]);
   }
 
-  makeMenuBtn(x, y, key, scale, onClick) {
-    const btn = this.add.image(x, y, key)
-      .setScale(scale)
+  makeMenuBtn(key, onClick) {
+    const btn = this.add.image(0, 0, key)
       .setInteractive({ useHandCursor: true });
     btn.on("pointerdown", () => btn.setTexture(`${key}_pressed`));
     btn.on("pointerout", () => btn.setTexture(key));
@@ -283,23 +299,102 @@ export class UIScene extends Phaser.Scene {
     return btn;
   }
 
+  layout(w, h) {
+    const safe = getSafeInsets();
+    const padTop = Math.max(10, safe.top + 8);
+    const padBottom = Math.max(12, safe.bottom + 10);
+    const padLeft = Math.max(12, safe.left + 10);
+    const padRight = Math.max(12, safe.right + 10);
+    const isPortrait = h > w;
+
+    // Top-left HUD panel scaled cleanly for narrow portrait or compact landscape
+    const hudScale = isPortrait
+      ? Math.max(0.62, Math.min(0.76, (w * 0.46) / 272))
+      : Math.max(0.78, Math.min(1.05, h / 540));
+    this.hudPanel.setPosition(padLeft, padTop).setScale(hudScale);
+
+    // Top-right HUD (Pause icon + Score + SFX + Fullscreen)
+    const pauseScale = Math.max(0.46, Math.min(0.72, (Math.min(w, h) * 0.115) / 96));
+    const pauseR = (96 * pauseScale) / 2;
+    this.pauseIcon.setPosition(w - padRight - pauseR, padTop + pauseR).setScale(pauseScale);
+
+    const rightEdge = this.pauseIcon.x - pauseR - 10;
+    this.scoreText.setPosition(rightEdge, padTop + 2)
+      .setFontSize(`${isPortrait ? 14 : Math.max(14, Math.min(18, Math.floor(h * 0.032)))}px`);
+    this.muteText.setPosition(rightEdge, padTop + (isPortrait ? 22 : 26));
+    this.fsBtn.setPosition(rightEdge - this.muteText.width - 6, padTop + (isPortrait ? 22 : 26));
+    this.fsBtn.setText(isFullscreen(this) ? "EXIT FS" : "FULL");
+
+    // Boss bar centered at top (below top HUD in portrait so it never overlaps)
+    const bossScale = Math.max(0.68, Math.min(1.0, (w - padLeft - padRight - 20) / 440));
+    this.bossContainer
+      .setPosition(w / 2, isPortrait ? padTop + 76 * hudScale + 36 : padTop + 32)
+      .setScale(bossScale);
+
+    // Banner & Toast
+    const banScale = Math.max(0.58, Math.min(1.0, (w - 32) / 580));
+    this.bannerGroup.setPosition(w / 2, h * 0.34).setScale(banScale);
+    this.toastText.setPosition(w / 2, h * 0.22);
+
+    // Corner-anchored multitouch controls (always reachable, never overlapping)
+    const targetBtnPx = isPortrait
+      ? Math.max(66, Math.min(88, Math.floor(w * 0.19)))
+      : Math.max(64, Math.min(112, Math.floor(h * 0.205)));
+    const btnScale = targetBtnPx / 160;
+    const half = targetBtnPx / 2;
+    const gap = Math.max(10, Math.round(targetBtnPx * 0.16));
+    const yBottom = h - padBottom - half;
+
+    // Bottom-left: Left & Right
+    this.btnLeft.setPosition(padLeft + half, yBottom).setScale(btnScale);
+    this.btnRight.setPosition(padLeft + half + targetBtnPx + gap, yBottom).setScale(btnScale);
+
+    // Bottom-right: Jump (outer corner), Attack (inner), Special (above them)
+    this.btnJump.setPosition(w - padRight - half, yBottom).setScale(btnScale);
+    this.btnAttack.setPosition(w - padRight - half - targetBtnPx - gap, yBottom).setScale(btnScale);
+    this.btnSpecial.setPosition(
+      w - padRight - half - (targetBtnPx + gap) * 0.45,
+      yBottom - targetBtnPx - Math.max(8, Math.round(gap * 0.7))
+    ).setScale(btnScale * 0.9);
+
+    // Overlays
+    const menuBtnScale = Math.max(0.38, Math.min(0.64, Math.min((w * 0.7) / 480, (h * 0.13) / 140)));
+    const btnStep = Math.round(140 * menuBtnScale + Math.max(12, h * 0.03));
+
+    this.pauseDim.setPosition(w / 2, h / 2).setSize(w, h);
+    this.pauseTitle.setPosition(w / 2, h * 0.22).setFontSize(`${Math.max(28, Math.min(48, Math.floor(h * 0.085)))}px`);
+    this.resumeBtn.setPosition(w / 2, h * 0.42).setScale(menuBtnScale);
+    this.restartBtn.setPosition(w / 2, h * 0.42 + btnStep).setScale(menuBtnScale);
+    this.menuBtn.setPosition(w / 2, h * 0.42 + btnStep * 2).setScale(menuBtnScale);
+
+    this.endDim.setPosition(w / 2, h / 2).setSize(w, h);
+    this.endTitle.setPosition(w / 2, h * 0.22)
+      .setFontSize(`${Math.max(24, Math.min(44, Math.floor(w * 0.05)))}px`)
+      .setWordWrapWidth(w - 36);
+    this.endSub.setPosition(w / 2, h * 0.34).setFontSize(`${Math.max(15, Math.min(22, Math.floor(w * 0.032)))}px`);
+    this.nextBtn.setPosition(w / 2, h * 0.52).setScale(menuBtnScale);
+    this.retryBtn.setPosition(w / 2, h * 0.52).setScale(menuBtnScale);
+    this.endMenuBtn.setPosition(w / 2, h * 0.52 + btnStep).setScale(menuBtnScale);
+  }
+
   onHudUpdate(data) {
+    this.lastHud = data;
     this.levelText.setText(`LV ${data.levelId}/25 • ${data.levelTitle}`);
-    this.hpFill.width = 220 * Phaser.Math.Clamp(data.hp / data.maxHp, 0, 1);
+    this.hpFill.width = 202 * Phaser.Math.Clamp(data.hp / data.maxHp, 0, 1);
     this.onEnergyUpdate(data.energy, data.maxEnergy);
     this.scoreText.setText(`SCORE: ${data.score.toLocaleString()}`);
 
     if (data.boss) {
       this.bossContainer.setVisible(true);
       this.bossNameText.setText(`${data.boss.name} — ${data.boss.subtitle}`);
-      this.bossHpFill.width = 432 * Phaser.Math.Clamp(data.boss.hp / data.boss.maxHp, 0, 1);
+      this.bossHpFill.width = 376 * Phaser.Math.Clamp(data.boss.hp / data.boss.maxHp, 0, 1);
     } else {
       this.bossContainer.setVisible(false);
     }
   }
 
   onEnergyUpdate(energy, maxEnergy) {
-    this.spFill.width = 220 * Phaser.Math.Clamp(energy / maxEnergy, 0, 1);
+    this.spFill.width = 202 * Phaser.Math.Clamp(energy / maxEnergy, 0, 1);
     if (this.btnSpecial) {
       this.btnSpecial.setAlpha(energy >= 32 ? 0.94 : 0.45);
     }
@@ -342,10 +437,10 @@ export class UIScene extends Phaser.Scene {
   showToast(msg) {
     this.toastText.setText(msg);
     this.tweens.killTweensOf(this.toastText);
-    this.toastText.setAlpha(1).setY(144);
+    this.toastText.setAlpha(1).setY(this.scale.height * 0.24);
     this.tweens.add({
       targets: this.toastText,
-      y: 112,
+      y: this.scale.height * 0.17,
       alpha: 0,
       duration: 1300,
       ease: "Quad.easeOut",

@@ -7,26 +7,29 @@ export class BootScene extends Phaser.Scene {
     const { width, height } = this.scale;
     this.cameras.main.setBackgroundColor("#070204");
 
-    const title = this.add.text(width / 2, height / 2 - 70, "DARK CROWN OF KTHAR", {
+    const titleSize = Math.max(22, Math.min(40, Math.floor(width * 0.045)));
+    const barW = Math.min(460, Math.floor(width * 0.78));
+
+    const title = this.add.text(width / 2, height / 2 - 58, "DARK CROWN OF KTHAR", {
       fontFamily: "'Cinzel Decorative', Georgia, serif",
-      fontSize: "40px",
+      fontSize: `${titleSize}px`,
       color: "#f2d6d6",
       stroke: "#6b0a14",
       strokeThickness: 6,
     }).setOrigin(0.5);
 
-    const barBg = this.add.rectangle(width / 2, height / 2 + 12, 460, 22, 0x1d090d)
+    const barBg = this.add.rectangle(width / 2, height / 2 + 10, barW, 20, 0x1d090d)
       .setStrokeStyle(2, 0x8f1d28);
-    const barFill = this.add.rectangle(width / 2 - 226, height / 2 + 12, 0, 14, 0xd92638)
+    const barFill = this.add.rectangle(width / 2 - barW / 2 + 4, height / 2 + 10, 0, 12, 0xd92638)
       .setOrigin(0, 0.5);
-    const pctText = this.add.text(width / 2, height / 2 + 48, "Summoning the Red Sun... 0%", {
+    const pctText = this.add.text(width / 2, height / 2 + 42, "Summoning the Red Sun... 0%", {
       fontFamily: "'Cinzel', Georgia, serif",
-      fontSize: "18px",
+      fontSize: "16px",
       color: "#c99a9e",
     }).setOrigin(0.5);
 
     this.load.on("progress", (v) => {
-      barFill.width = 452 * v;
+      barFill.width = (barW - 8) * v;
       pctText.setText(`Summoning the Red Sun... ${Math.round(v * 100)}%`);
     });
 
@@ -37,7 +40,19 @@ export class BootScene extends Phaser.Scene {
       pctText.destroy();
     });
 
-    // Sprites
+    // Animated spritesheets
+    this.load.spritesheet("hero_zaryn_sheet", "./assets/sprites/hero_zaryn_sheet.png", {
+      frameWidth: 192,
+      frameHeight: 208,
+    });
+    for (let i = 1; i <= 4; i++) {
+      this.load.spritesheet(`grunt_${i}_sheet`, `./assets/sprites/grunt_${i}_sheet.png`, {
+        frameWidth: 144,
+        frameHeight: 200,
+      });
+    }
+
+    // Static sprites (title screen, bosses, creatures)
     const sprites = [
       "hero_zaryn",
       "grunt_1", "grunt_2", "grunt_3", "grunt_4",
@@ -48,7 +63,7 @@ export class BootScene extends Phaser.Scene {
       this.load.image(s, `./assets/sprites/${s}.png`);
     }
 
-    // Backgrounds (WebP for fast mobile loads, PNG for ground tile)
+    // Backgrounds
     this.load.image("bg_sky_redsun", "./assets/bg/bg_sky_redsun.webp");
     this.load.image("bg_alien_homes", "./assets/bg/bg_alien_homes.webp");
     this.load.image("bg_cave", "./assets/bg/bg_cave.webp");
@@ -70,7 +85,73 @@ export class BootScene extends Phaser.Scene {
 
   create() {
     this.createProceduralTextures();
+    this.createAnimations();
     this.scene.start("TitleScene");
+  }
+
+  createAnimations() {
+    if (!this.anims.exists("zaryn_idle")) {
+      this.anims.create({
+        key: "zaryn_idle",
+        frames: this.anims.generateFrameNumbers("hero_zaryn_sheet", { start: 0, end: 3 }),
+        frameRate: 5,
+        repeat: -1,
+      });
+      this.anims.create({
+        key: "zaryn_run",
+        frames: this.anims.generateFrameNumbers("hero_zaryn_sheet", { start: 4, end: 11 }),
+        frameRate: 14,
+        repeat: -1,
+      });
+      this.anims.create({
+        key: "zaryn_jump",
+        frames: [{ key: "hero_zaryn_sheet", frame: 12 }],
+        frameRate: 1,
+        repeat: 0,
+      });
+      this.anims.create({
+        key: "zaryn_fall",
+        frames: [{ key: "hero_zaryn_sheet", frame: 13 }],
+        frameRate: 1,
+        repeat: 0,
+      });
+      this.anims.create({
+        key: "zaryn_land",
+        frames: [{ key: "hero_zaryn_sheet", frame: 14 }],
+        frameRate: 10,
+        repeat: 0,
+      });
+      this.anims.create({
+        key: "zaryn_attack",
+        frames: this.anims.generateFrameNumbers("hero_zaryn_sheet", { start: 15, end: 16 }),
+        frameRate: 14,
+        repeat: 0,
+      });
+      this.anims.create({
+        key: "zaryn_cast",
+        frames: [{ key: "hero_zaryn_sheet", frame: 17 }],
+        frameRate: 10,
+        repeat: 0,
+      });
+      this.anims.create({
+        key: "zaryn_hurt",
+        frames: [{ key: "hero_zaryn_sheet", frame: 18 }],
+        frameRate: 10,
+        repeat: 0,
+      });
+    }
+
+    for (let i = 1; i <= 4; i++) {
+      const key = `grunt_${i}_walk`;
+      if (!this.anims.exists(key)) {
+        this.anims.create({
+          key,
+          frames: this.anims.generateFrameNumbers(`grunt_${i}_sheet`, { start: 0, end: 3 }),
+          frameRate: 7,
+          repeat: -1,
+        });
+      }
+    }
   }
 
   createProceduralTextures() {
@@ -81,6 +162,14 @@ export class BootScene extends Phaser.Scene {
     g.fillStyle(0xffffff, 1);
     g.fillCircle(8, 8, 7);
     g.generateTexture("fx_particle", 16, 16);
+
+    // Dust puff for running & landing
+    g.clear();
+    g.fillStyle(0xc9b2b5, 0.75);
+    g.fillCircle(10, 10, 8);
+    g.fillStyle(0x8a6d72, 0.5);
+    g.fillCircle(14, 12, 6);
+    g.generateTexture("fx_dust", 24, 24);
 
     // Spear melee crescent slash
     g.clear();
@@ -102,17 +191,11 @@ export class BootScene extends Phaser.Scene {
     g.fillEllipse(44, 20, 84, 34);
     g.fillStyle(0x6ee7ff, 0.95);
     g.fillPoints([
-      { x: 6, y: 20 },
-      { x: 26, y: 8 },
-      { x: 84, y: 20 },
-      { x: 26, y: 32 },
+      { x: 6, y: 20 }, { x: 26, y: 8 }, { x: 84, y: 20 }, { x: 26, y: 32 },
     ], true);
     g.fillStyle(0xffffff, 1);
     g.fillPoints([
-      { x: 18, y: 20 },
-      { x: 34, y: 14 },
-      { x: 74, y: 20 },
-      { x: 34, y: 26 },
+      { x: 18, y: 20 }, { x: 34, y: 14 }, { x: 74, y: 20 }, { x: 34, y: 26 },
     ], true);
     g.generateTexture("fx_crystal_bolt", 90, 40);
 
