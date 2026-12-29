@@ -78,24 +78,44 @@ export class GameScene extends Phaser.Scene {
     this.applyCameraLayout(gameSize.width, gameSize.height);
   }
 
+
+  applyFacingLead() {
+    const cam = this.cameras.main;
+    const isPortrait = this.scale.height > this.scale.width;
+    const facing = this.playerStats?.facing || 1;
+    // Negative follow offset shifts the view toward the facing direction.
+    const lead = facing * (isPortrait ? 46 : 90);
+    const yOff = isPortrait ? -70 : 0;
+    if (cam.followOffset.x !== -lead || cam.followOffset.y !== yOff) {
+      cam.setFollowOffset(-lead, yOff);
+    }
+  }
+
   applyCameraLayout(w, h) {
     const cam = this.cameras.main;
     const isPortrait = h > w;
     const worldW = this.levelData.length;
 
-    // Fill the entire screen with zero letterboxing in both landscape and portrait
-    const zoom = isPortrait
-      ? Math.max(0.62, Math.min(h / 720, w / 520))
-      : Math.max(0.5, h / 720);
+    // Closer camera so characters read clearly. Landscape zoom is based on viewport
+    // height (~520 world px tall), which puts Zaryn at about 24% of screen height.
+    // Portrait keeps a playable horizontal view (~500 world px wide) and never zooms
+    // out farther than the previous portrait framing.
+    let zoom;
+    if (isPortrait) {
+      const previous = Math.max(0.62, Math.min(h / 720, w / 520));
+      zoom = Math.max(previous, Math.min(h / 520, w / 500));
+    } else {
+      zoom = h / 520;
+    }
+    zoom = Phaser.Math.Clamp(zoom, 0.55, 1.6);
 
     cam.setZoom(zoom);
     if (isPortrait) {
       cam.setBounds(0, -220, worldW, 1140);
-      cam.setFollowOffset(0, -70);
     } else {
       cam.setBounds(0, 0, worldW, 720);
-      cam.setFollowOffset(0, 0);
     }
+    this.applyFacingLead();
 
     // Resize scrollFactor(0) backgrounds to cover the zoomed camera viewport edge-to-edge
     const viewW = Math.ceil(w / zoom) + 80;
@@ -530,6 +550,9 @@ export class GameScene extends Phaser.Scene {
     this.updateEnemies(dt);
     this.updateBossTrigger();
     this.updateBoss(dt);
+    if (!this.bossCameraLocked || this.bossDefeated) this.applyFacingLead();
+    this.updateBossCamera();
+    this.updateBossIndicator();
     this.updateFallingRocks(dt);
     this.cleanupProjectiles();
   }
@@ -806,8 +829,14 @@ export class GameScene extends Phaser.Scene {
     // Arena lock clamp during boss fight
     if (this.bossTriggered && !this.bossDefeated) {
       const minX = this.levelData.arenaStart - 20;
+      const maxX = this.levelData.length - 36;
       if (this.player.x < minX) {
         this.player.x = minX;
+        if (this.player.body.velocity.x < 0) this.player.body.setVelocityX(0);
+      }
+      if (this.player.x > maxX) {
+        this.player.x = maxX;
+        if (this.player.body.velocity.x > 0) this.player.body.setVelocityX(0);
       }
     }
   }
@@ -1040,6 +1069,90 @@ export class GameScene extends Phaser.Scene {
     return shot;
   }
 
+
+  arenaCameraBounds() {
+    const left = this.levelData.arenaStart - 48;
+    const right = this.levelData.length + 24;
+    return { left, right, width: right - left, mid: (left + right) / 2 };
+  }
+
+  lockBossArenaCamera() {
+    this.bossCameraLocked = true;
+    this.updateBossCamera();
+  }
+
+  unlockBossArenaCamera() {
+    if (!this.bossCameraLocked) return;
+    this.bossCameraLocked = false;
+    const cam = this.cameras.main;
+    this.applyCameraLayout(this.scale.width, this.scale.height);
+    cam.startFollow(this.player, true, 0.12, 0.12);
+    cam.setDeadzone(110, 65);
+  }
+
+  updateBossCamera() {
+    if (!this.bossTriggered || this.bossDefeated || !this.levelData.boss) return;
+    const cam = this.cameras.main;
+    const arena = this.arenaCameraBounds();
+    const viewW = cam.width / cam.zoom;
+    const isPortrait = this.scale.height > this.scale.width;
+    const top = isPortrait ? -220 : 0;
+    const height = isPortrait ? 1140 : 720;
+
+    // Drop the side padding when that is what keeps the whole arena on screen.
+    const tightLeft = this.levelData.arenaStart;
+    const tightRight = this.levelData.length;
+    const tightW = tightRight - tightLeft;
+    if (viewW >= arena.width || viewW >= tightW) {
+      // Whole arena fits: hold the camera on the arena so the boss cannot leave the screen.
+      const left = viewW >= arena.width ? arena.left : tightLeft;
+      const width = viewW >= arena.width ? arena.width : tightW;
+      cam.stopFollow();
+      cam.setBounds(left, top, width, height);
+      cam.centerOnX(left + width / 2);
+    } else {
+      // View is narrower than the arena: frame the midpoint between Zaryn and the boss,
+      // clamped to the arena, so both stay on screen while they are within view width.
+      cam.stopFollow();
+      cam.setBounds(arena.left, top, arena.width, height);
+      const boss = this.bossEntity;
+      const focusX = boss && boss.active ? (this.player.x + boss.x) / 2 : this.player.x;
+      cam.centerOnX(Phaser.Math.Clamp(focusX, arena.left + viewW / 2, arena.right - viewW / 2));
+    }
+  }
+
+  updateBossIndicator() {
+    const boss = this.bossEntity;
+    const show = !!(this.bossTriggered && !this.bossDefeated && boss && boss.active);
+    if (!show) {
+      if (this.bossIndicator) this.bossIndicator.setVisible(false);
+      return;
+    }
+    if (!this.bossIndicator) {
+      const g = this.add.graphics().setScrollFactor(0).setDepth(40);
+      g.fillStyle(0xff3355, 0.95);
+      g.fillTriangle(0, -16, 22, 0, 0, 16);
+      g.lineStyle(2, 0xffe0e6, 0.9);
+      g.strokeTriangle(0, -16, 22, 0, 0, 16);
+      this.bossIndicator = g;
+    }
+    const cam = this.cameras.main;
+    const view = cam.worldView;
+    const margin = 36;
+    const offLeft = boss.x < view.x + margin;
+    const offRight = boss.x > view.x + view.width - margin;
+    if (!offLeft && !offRight) {
+      this.bossIndicator.setVisible(false);
+      return;
+    }
+    const zoom = cam.zoom || 1;
+    const screenX = offLeft ? 28 : cam.width - 28;
+    const screenY = Phaser.Math.Clamp((boss.y - boss.displayHeight * 0.55 - view.y) * zoom, 70, cam.height - 70);
+    this.bossIndicator.setVisible(true);
+    this.bossIndicator.setPosition(screenX, screenY);
+    this.bossIndicator.setScale(offLeft ? -1 : 1, 1);
+  }
+
   updateBossTrigger() {
     if (!this.levelData.boss || this.bossTriggered) return;
     if (this.player.x >= this.levelData.arenaStart + 80) {
@@ -1074,8 +1187,12 @@ export class GameScene extends Phaser.Scene {
       if (!boss.active) return;
       this.damagePlayer(22, this.player.x < boss.x ? -1 : 1);
     });
-    this.physics.add.overlap(this.playerBolts, boss, (bolt) => {
-      if (!bolt.active || !boss.active) return;
+    // Phaser passes the lone sprite first when a group overlaps a sprite, so the
+    // boss arrives as the first argument here. Resolve the bolt explicitly;
+    // destroying the first argument deleted the boss mid-fight.
+    this.physics.add.overlap(this.playerBolts, boss, (first, second) => {
+      const bolt = first === boss ? second : first;
+      if (!bolt || !bolt.active || !boss.active) return;
       const hitSet = bolt.getData("hitSet");
       if (hitSet && hitSet.has(boss)) return;
       if (hitSet) hitSet.add(boss);
@@ -1097,6 +1214,7 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.bossEntity = boss;
+    this.lockBossArenaCamera();
     sfx.bossRoar();
     this.cameras.main.shake(320, 0.008);
     this.showBanner(b.name, b.subtitle);
@@ -1373,6 +1491,8 @@ export class GameScene extends Phaser.Scene {
       this.bossEntity.destroy();
       this.bossEntity = null;
       this.bossDefeated = true;
+      this.unlockBossArenaCamera();
+      if (this.bossIndicator) this.bossIndicator.setVisible(false);
       this.emitHud();
 
       if (this.levelId === 25) {
