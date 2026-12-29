@@ -96,7 +96,16 @@ class StoryScene extends Phaser.Scene {
   }
 
   update(_, delta) {
-    if (this.mode === "block" && this.seq) this.tickType(delta);
+    if (this.mode === "block" && this.seq) {
+      this.tickType(delta);
+      const step = this.currentStep();
+      if (step?.kind === "exchange" || step?.kind === "line") {
+        if (director.reframingNeeded) {
+          director.reframingNeeded = false;
+          this.layout();
+        }
+      }
+    }
     if (this.loreQueue) this.tickLore(delta);
   }
 
@@ -137,17 +146,22 @@ class StoryScene extends Phaser.Scene {
     this.skipZone.on("pointerdown", (p, x, y, ev) => {
       ev?.stopPropagation?.();
       this.skipHeld = false;
-      this.skipHoldTimer = this.time.delayedCall(750, () => {
+      this.skipDownAt = performance.now();
+      // Wall-clock hold, so a slow frame rate never stretches the long press.
+      clearTimeout(this.skipHoldWall);
+      this.skipHoldWall = setTimeout(() => {
+        if (this.mode !== "block") return;
         this.skipHeld = true;
         this.toggleSkipAll();
-      });
+      }, 750);
     });
     this.skipZone.on("pointerup", (p, x, y, ev) => {
       ev?.stopPropagation?.();
       this.skipHoldTimer?.remove(false);
+      clearTimeout(this.skipHoldWall);
       if (!this.skipHeld) this.skipSequence();
     });
-    this.skipZone.on("pointerout", () => this.skipHoldTimer?.remove(false));
+    this.skipZone.on("pointerout", () => { this.skipHoldTimer?.remove(false); clearTimeout(this.skipHoldWall); });
     this.skipHint = this.add.text(0, 0, "hold SKIP: turn off all story", {
       fontFamily: FONT, fontSize: "10px", color: "#b9929a",
     }).setOrigin(1, 0).setAlpha(0.8);
@@ -174,6 +188,8 @@ class StoryScene extends Phaser.Scene {
     this.autoTimer?.remove(false);
     this.autoTimer = null;
     this.skipHoldTimer?.remove(false);
+    clearTimeout(this.skipHoldWall);
+    this.skipHoldWall = null;
     if (this.panelTweens) for (const t of this.panelTweens) t.stop();
     this.panelTweens = null;
     this.root.removeAll(true);
@@ -275,7 +291,7 @@ class StoryScene extends Phaser.Scene {
     } else if (step.kind === "credits") {
       this.fullBg = this.add.rectangle(0, 0, w, h, 0x050103, 1).setOrigin(0);
       c.add(this.fullBg);
-      this.bgImg = this.add.image(0, 0, "bg_sky_redsun").setAlpha(0.55);
+      this.bgImg = this.add.image(0, 0, "bg_sky_redsun").setAlpha(0.3);
       c.add(this.bgImg);
       this.bgLayers = [];
       this.castImgs = [];
@@ -540,8 +556,14 @@ class StoryScene extends Phaser.Scene {
     bg.setSize(boxW, boxH);
     inner.setSize(boxW - 8, boxH - 8);
     // Top-centre, just under the HUD bar: never over the action area or controls.
-    const y = Math.max(58, safe.top + 56) + boxH / 2;
-    c.setPosition(w / 2, Math.min(y, h * 0.42));
+    const ui = director.game?.scene.getScene("UIScene");
+    let hudBottom = 58;
+    if (ui?.hudPanel?.active) hudBottom = Math.max(hudBottom, ui.hudPanel.y + 104 * ui.hudPanel.scaleY);
+    if (ui?.bossContainer?.active && ui.bossContainer.visible) {
+      hudBottom = Math.max(hudBottom, ui.bossContainer.y + 28 * ui.bossContainer.scaleY);
+    }
+    const y = Math.max(58, safe.top + 56, hudBottom + 6) + boxH / 2;
+    c.setPosition(w / 2, y);
     const left = -boxW / 2;
     if (portrait) {
       const src = portrait.frame;
@@ -612,10 +634,11 @@ class StoryScene extends Phaser.Scene {
 
     if (step.kind === "card") {
       const titlePx = portrait ? Math.max(26, Math.min(40, w * 0.08)) : Math.max(28, Math.min(54, h * 0.1));
-      this.cardTitle.setPosition(w / 2, h * 0.27).setFontSize(`${Math.round(titlePx * 0.42)}px`);
+      this.cardTitle.setFontSize(`${Math.round(Math.max(14, titlePx * 0.42))}px`);
       this.cardName.setFontSize(`${Math.round(titlePx)}px`).setPosition(w / 2, h * 0.4).setWordWrapWidth(w - 40);
       const ruleW = Math.min(w * 0.6, 520);
       this.cardRule1.setPosition(w / 2, h * 0.4 - this.cardName.height / 2 - 18).setSize(ruleW, 2);
+      this.cardTitle.setPosition(w / 2, this.cardRule1.y - this.cardTitle.height / 2 - 10);
       this.cardRule2.setPosition(w / 2, h * 0.4 + this.cardName.height / 2 + 16).setSize(ruleW, 2);
       this.cardText.setFontSize(`${Math.round(Math.max(14, Math.min(21, h * 0.045)))}px`)
         .setWordWrapWidth(Math.min(w - 60, 820))
@@ -625,11 +648,16 @@ class StoryScene extends Phaser.Scene {
 
     if (step.kind === "credits") {
       const tPx = Math.max(20, Math.min(38, h * 0.075));
-      this.creditsTitle.setFontSize(`${Math.round(tPx)}px`).setPosition(w / 2, h * 0.1);
-      this.creditsSub.setPosition(w / 2, h * 0.1 + tPx * 0.8);
+      const mobileCredits = h < 500;
+      const titleY = mobileCredits ? 8 + tPx * 0.65 : h * 0.08;
+      this.creditsTitle.setFontSize(`${Math.round(tPx)}px`).setPosition(w / 2, titleY);
+      this.creditsTitle.setScale(Math.min(1, Math.max(0.5, (w - 270) / this.creditsTitle.width)));
+      this.creditsSub.setPosition(w / 2, titleY + this.creditsTitle.height / 2 + this.creditsSub.height / 2 + 1);
       const bodyPx = Math.max(9, Math.min(15, h * 0.03));
-      this.creditsBody.setFontSize(`${Math.round(bodyPx)}px`).setPosition(w / 2, h * 0.1 + tPx * 1.35)
-        .setWordWrapWidth(w - 40).setLineSpacing(Math.max(1, Math.round(bodyPx * 0.25)));
+      const bodyY = this.creditsSub.y + this.creditsSub.height / 2 + 8;
+      this.creditsBody.setFontSize(`${Math.round(bodyPx)}px`).setPosition(w / 2, bodyY)
+        .setWordWrapWidth(w - 40).setLineSpacing(mobileCredits ? 0 : Math.max(1, Math.round(bodyPx * 0.25)));
+      this.creditsBody.setScale(Math.min(1, (h - 25 - bodyY) / this.creditsBody.height));
       return;
     }
 
@@ -637,8 +665,13 @@ class StoryScene extends Phaser.Scene {
     const isPanel = step.kind === "panel";
     const margin = Math.max(10, safe.left + 8);
     const boxW = w - margin * 2;
-    const boxH = Math.round(Math.max(104, Math.min(portrait ? 170 : 150, h * (portrait ? 0.2 : 0.33))));
-    const boxBottom = h - Math.max(8, safe.bottom + 6) - (isPanel ? 0 : 0);
+    const boxH = isPanel
+      ? Math.round(Math.max(104, Math.min(portrait ? 170 : 150, h * (portrait ? 0.2 : 0.33))))
+      : Math.round(portrait ? 176 : Math.max(112, Math.min(136, h * 0.272)));
+    // In-game dialogue sits at the top, leaving the characters below visible.
+    const boxBottom = isPanel
+      ? h - Math.max(8, safe.bottom + 6)
+      : Math.max(8, safe.top + 6) + boxH;
     const cy = boxBottom - boxH / 2;
     const cx = w / 2;
     this.boxShadow.setPosition(cx + 3, cy + 4).setSize(boxW, boxH);
@@ -650,7 +683,7 @@ class StoryScene extends Phaser.Scene {
     const who = line?.who;
     const sp = who ? SPEAKERS[who] : null;
     const wantPortrait = isPanel ? false : !!(sp && (sp.portrait || who === "glyph"));
-    const pW = wantPortrait ? Math.round(boxH - 22) : 0;
+    const pW = wantPortrait ? Math.round(portrait && !isPanel ? Math.min(64, boxH - 22) : boxH - 22) : 0;
     this.portraitFrame.setVisible(wantPortrait);
     if (wantPortrait) {
       const px = cx - boxW / 2 + 12 + pW / 2;
@@ -672,8 +705,9 @@ class StoryScene extends Phaser.Scene {
     }
 
     const textLeft = cx - boxW / 2 + 16 + (wantPortrait ? pW + 14 : 0);
-    const textRight = cx + boxW / 2 - 16;
-    const fontPx = Math.round(Math.max(14, Math.min(21, h * 0.046)));
+    const skipCol = !isPanel && !portrait ? 156 : 0;
+    const textRight = cx + boxW / 2 - 16 - skipCol;
+    const fontPx = Math.round(Math.max(14, Math.min(isPanel ? 21 : 19, h * 0.043)));
     this.nameText.setFontSize(`${Math.round(Math.max(12, fontPx * 0.82))}px`);
     this.nameText.setPosition(textLeft, cy - boxH / 2 + 12 + this.nameText.height / 2);
     const hasName = !!this.nameText.text;
@@ -683,9 +717,38 @@ class StoryScene extends Phaser.Scene {
       // centre panel text vertically
       this.bodyText.setY(cy - boxH / 2 + (hasName ? 34 : 16));
     }
+    this.skipHint.setWordWrapWidth(0);
+    if (!isPanel) {
+      if (!portrait) {
+        const right = cx + boxW / 2 - 14;
+        this.skipBtn.setPosition(right - 72, cy - boxH / 2 + 29);
+        this.skipZone.setPosition(this.skipBtn.x, this.skipBtn.y);
+        this.skipHint.setPosition(right, cy - boxH / 2 + 54);
+        this.skipHint.setWordWrapWidth(150).setAlign("right");
+      } else {
+        const right = cx + boxW / 2 - 12;
+        this.skipBtn.setPosition(right - 46, cy - boxH / 2 + 25);
+        this.skipZone.setPosition(this.skipBtn.x, this.skipBtn.y);
+        this.bodyText.setY(Math.max(this.bodyText.y, cy - boxH / 2 + 48));
+        this.skipHint.setPosition(right, cy + boxH / 2 - 38);
+      }
+    }
+
+    // Fit the complete line above the progress and continue hints.
+    const available = cy + boxH / 2 - 24 - this.bodyText.y;
+    const current = this.bodyText.text;
+    let fitted = fontPx;
+    this.bodyText.setText(this.fullText || "");
+    while (this.bodyText.height > available && fitted > 11) {
+      fitted -= 1;
+      this.bodyText.setFontSize(`${fitted}px`);
+    }
+    this.bodyText.setText(current);
+
     // keep tap hint above the box bottom-right, inside box
-    this.tapHint.setPosition(cx + boxW / 2 - 12, cy + boxH / 2 - 7);
+    this.tapHint.setPosition(textRight + 4, cy + boxH / 2 - 7);
     this.progress.setPosition(textLeft, cy + boxH / 2 - 7);
+    if (!isPanel) director.frameDialogueCamera(boxBottom);
   }
 }
 
@@ -722,14 +785,14 @@ const director = {
     const btn = ts.add.text(0, 0, label(), {
       fontFamily: FONT, fontSize: "13px", fontStyle: "bold", color: "#e6c5c9",
       backgroundColor: "#1b080c", padding: { x: 10, y: 6 },
-    }).setOrigin(0, 1).setInteractive({ useHandCursor: true }).setDepth(6);
+    }).setOrigin(0, 0).setInteractive({ useHandCursor: true }).setDepth(6);
     btn.on("pointerdown", () => {
       storyState.setSkipAll(!storyState.data.skipAll);
       btn.setText(label());
     });
     const place = () => {
       const safe = getSafeInsets();
-      btn.setPosition(Math.max(12, safe.left + 10), ts.scale.height - Math.max(8, safe.bottom + 6));
+      btn.setPosition(Math.max(12, safe.left + 10), Math.max(12, safe.top + 10));
     };
     place();
     ts.scale.on("resize", place);
@@ -787,11 +850,103 @@ const director = {
       gs.events.emit("pause-changed", false);
     }
     gs.storyPrevPaused = false;
+    this.showGameUI();
+    this.restoreDialogueCamera();
+  },
+  frameDialogueCamera(boxBottom) {
+    const gs = this.gs;
+    this.restoreDialogueCamera();
+    if (!gs || !gs.storyHold || !gs.player?.active) return;
+    const cam = gs.cameras.main;
+    const w = cam.width, h = cam.height;
+    const actors = [gs.player];
+    if (gs.bossEntity?.active) actors.push(gs.bossEntity);
+    const boxes = actors.map((a) => a.getBounds());
+    const left = Math.min(...boxes.map((b) => b.left));
+    const right = Math.max(...boxes.map((b) => b.right));
+    const top = Math.min(...boxes.map((b) => b.top));
+    const bottom = Math.max(...boxes.map((b) => b.bottom));
+    const oldZoom = cam.zoom;
+    const oldX = cam.scrollX + w / 2;
+    const oldY = cam.scrollY + h / 2;
+    const safeTop = boxBottom + 10;
+    const screenLeft = (left - oldX) * oldZoom + w / 2;
+    const screenRight = (right - oldX) * oldZoom + w / 2;
+    const screenTop = (top - oldY) * oldZoom + h / 2;
+    const screenBottom = (bottom - oldY) * oldZoom + h / 2;
+    if (screenTop >= safeTop && screenBottom <= h && screenLeft >= 0 && screenRight <= w) return;
+
+    const backgrounds = [gs.skyBg, gs.caveBase, gs.caveOverlay, ...(gs.parallaxLayers || []).map((l) => l.sprite)]
+      .filter(Boolean)
+      .map((obj) => ({ obj, sx: obj.scaleX, sy: obj.scaleY }));
+    const bounds = cam.getBounds();
+    this.dialogueCamera = {
+      gs, cam, zoom: oldZoom, scrollX: cam.scrollX, scrollY: cam.scrollY,
+      follow: cam._follow, useBounds: cam.useBounds,
+      bounds: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height },
+      backgrounds,
+    };
+
+    const safeBottom = h - Math.max(16, h * 0.07);
+    const availableH = Math.max(80, safeBottom - safeTop);
+    const zoom = Math.min(oldZoom, availableH / Math.max(1, bottom - top), (w - 40) / Math.max(1, right - left));
+    let cx = oldX;
+    if ((right - oldX) * zoom + w / 2 > w - 20 || (left - oldX) * zoom + w / 2 < 20) {
+      cx = (left + right) / 2;
+    }
+    if (cam.useBounds && bounds.width > 0) {
+      const half = w / zoom / 2;
+      if (bounds.width >= half * 2) cx = Phaser.Math.Clamp(cx, bounds.x + half, bounds.right - half);
+      else cx = bounds.x + bounds.width / 2;
+      // If clamping to arena edges would hide an actor, keep both actors framed.
+      if ((left - cx) * zoom + w / 2 < 0 || (right - cx) * zoom + w / 2 > w) cx = (left + right) / 2;
+    }
+    // Center the speaking characters in the area below the dialogue.
+    const targetY = (safeTop + safeBottom) / 2;
+    let cy = (top + bottom) / 2 - (targetY - h / 2) / zoom;
+    // Keep the ground low on the screen while ensuring the tallest character clears the box.
+    const lowCy = bottom - (safeBottom - h / 2) / zoom;
+    if ((top - lowCy) * zoom + h / 2 >= safeTop) cy = lowCy;
+
+    cam._follow = null;
+    cam.useBounds = false;
+    cam.setZoom(zoom);
+    cam.centerOn(cx, cy);
+    for (const b of backgrounds) b.obj.setScale(b.sx * oldZoom / zoom, b.sy * oldZoom / zoom);
+  },
+
+  restoreDialogueCamera() {
+    const s = this.dialogueCamera;
+    if (!s) return;
+    this.dialogueCamera = null;
+    const { cam } = s;
+    cam.setZoom(s.zoom);
+    if (cam._bounds) {
+      if (s.useBounds) cam.setBounds(s.bounds.x, s.bounds.y, s.bounds.width, s.bounds.height);
+      else cam.useBounds = false;
+    }
+    cam.setScroll(s.scrollX, s.scrollY);
+    cam._follow = s.follow;
+    for (const b of s.backgrounds) if (b.obj.active) b.obj.setScale(b.sx, b.sy);
+  },
+
+  showGameUI() {
+    if (!this.hiddenUI) return;
+    const ui = this.hiddenUI;
+    this.hiddenUI = null;
+    if (ui.cameras?.main) ui.cameras.main.setVisible(true);
+    if (ui.input) ui.input.enabled = true;
   },
 
   hidePauseOverlay(gs) {
     const ui = this.game.scene.getScene("UIScene");
     if (ui && ui.pauseOverlay && gs.storyHold) ui.pauseOverlay.setVisible(false);
+    // Hide gameplay controls and banners during paused story dialogue.
+    if (gs.storyHold && ui && this.game.scene.isActive("UIScene") && ui.cameras?.main) {
+      ui.cameras.main.setVisible(false);
+      if (ui.input) ui.input.enabled = false;
+      this.hiddenUI = ui;
+    }
   },
 
   // ---------------- game scene lifecycle ----------------
@@ -804,6 +959,8 @@ const director = {
         this.gs = null;
         this.holdActive = false;
         this.bossTalkActive = false;
+        this.showGameUI();
+        this.restoreDialogueCamera();
         const ov = this.overlay;
         if (!this.endingPlaying) {
           try { this.game.scene.stop("StoryScene"); } catch { /* ignore */ }
@@ -972,6 +1129,26 @@ export function installStory(game) {
     const r = origCreate.apply(this, args);
     try { director.onGameCreated(this); } catch (e) { console.warn("story create", e); }
     return r;
+  };
+
+  // The boss trigger starts dialogue partway through a game update.
+  // Keep the rest of that update from moving the boss or resetting the camera.
+  const origBossUpdate = P.updateBoss;
+  P.updateBoss = function (...args) {
+    if (this.storyHold) return undefined;
+    return origBossUpdate.apply(this, args);
+  };
+  const origBossCamera = P.updateBossCamera;
+  P.updateBossCamera = function (...args) {
+    if (this.storyHold) return undefined;
+    return origBossCamera.apply(this, args);
+  };
+
+  const origCameraLayout = P.applyCameraLayout;
+  P.applyCameraLayout = function (...args) {
+    if (director.dialogueCamera?.gs === this) director.restoreDialogueCamera();
+    if (this.storyHold) director.reframingNeeded = true;
+    return origCameraLayout.apply(this, args);
   };
 
   const origUpdate = P.update;

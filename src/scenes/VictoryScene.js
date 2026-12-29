@@ -43,7 +43,7 @@ export class VictoryScene extends Phaser.Scene {
       blendMode: "ADD",
     });
 
-    const hero = this.add.sprite(w / 2, h - 95, "hero_zaryn_sheet", 0)
+    const hero = this.add.sprite(w > h ? w * 0.2 : w / 2, h - 95, "hero_zaryn_sheet", 0)
       .setOrigin(0.5, 1)
       .setScale(Math.max(0.7, Math.min(1.15, h / 640)));
     hero.play("zaryn_idle");
