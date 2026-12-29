@@ -5,6 +5,7 @@ import { GameScene } from "./scenes/GameScene.js";
 import { UIScene } from "./scenes/UIScene.js";
 import { VictoryScene } from "./scenes/VictoryScene.js";
 import { music } from "./music.js";
+import { installStory } from "./storyDirector.js";
 
 const config = {
   type: Phaser.AUTO,
@@ -44,3 +45,4 @@ const config = {
 
 window.__DARK_CROWN_GAME__ = new Phaser.Game(config);
 music.install(window.__DARK_CROWN_GAME__);
+installStory(window.__DARK_CROWN_GAME__);
