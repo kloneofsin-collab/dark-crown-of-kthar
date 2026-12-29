@@ -1,3 +1,4 @@
+import { preloadMusic } from "../music.js";
 export class BootScene extends Phaser.Scene {
   constructor() {
     super("BootScene");
@@ -88,6 +89,9 @@ export class BootScene extends Phaser.Scene {
       this.load.image(`${b}_pressed`, `./assets/ui/${b}_pressed.png`);
     }
     this.load.image("btn_pause_icon", "./assets/ui/btn_pause_icon.png");
+
+    // Background music (OGG with MP3 fallback)
+    preloadMusic(this);
   }
 
   create() {

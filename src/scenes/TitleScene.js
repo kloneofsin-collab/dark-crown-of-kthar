@@ -1,5 +1,6 @@
 import { loadSave } from "../storage.js";
 import { sfx } from "../audio.js";
+import { music } from "../music.js";
 import { getSafeInsets, isFullscreen, toggleFullscreen } from "../fullscreen.js";
 
 export class TitleScene extends Phaser.Scene {
@@ -131,6 +132,18 @@ export class TitleScene extends Phaser.Scene {
       if (!m) sfx.click();
     });
 
+    // Music on/off toggle (persisted in localStorage)
+    this.musicBtn = music.addToggleButton(this, { fontSize: "15px", padX: 12, padY: 7, depth: 6 });
+
+    this.creditsText = this.add.text(0, 0, "Music: Alexandr Zhelanov, Matthew Pablo, Marcelo Fernandez, Muncheybobo (CC-BY) · Zane Little Music, Emma_MA, cynicmusic, CleytonKauffman (CC0)", {
+      fontFamily: "'Cinzel', Georgia, serif",
+      fontSize: "10px",
+      color: "#b9929a",
+      stroke: "#000000",
+      strokeThickness: 3,
+      align: "center",
+    }).setOrigin(0.5, 1).setAlpha(0.85).setDepth(5);
+
     const infoLine = this.save.highScore > 0
       ? `HIGH SCORE: ${this.save.highScore.toLocaleString()}  •  25 LEVELS ACROSS 4 ACTS`
       : "25 LEVELS ACROSS 4 ACTS  •  TOUCH OR KEYBOARD";
@@ -177,6 +190,7 @@ export class TitleScene extends Phaser.Scene {
     const rightX = w - Math.max(14, safe.right + 12);
     this.muteBtn.setPosition(rightX, topY);
     this.fsBtn.setPosition(rightX - this.muteBtn.width - 10, topY);
+    this.musicBtn.setPosition(this.fsBtn.x - this.fsBtn.width - 10, topY);
     this.fsBtn.setText(isFullscreen(this) ? "EXIT FULL" : "FULLSCREEN");
 
     // Characters anchored to ground
@@ -217,6 +231,11 @@ export class TitleScene extends Phaser.Scene {
       .setPosition(w / 2, Math.min(h - groundH - 12, lsY + lsH * 0.5 + 22))
       .setFontSize(`${Math.max(11, Math.min(15, Math.floor(w * 0.028)))}px`)
       .setVisible(h >= 370);
+
+    this.creditsText
+      .setPosition(w / 2, h - Math.max(4, safe.bottom + 3))
+      .setFontSize(`${Math.max(8, Math.min(11, Math.floor(w * 0.012)))}px`)
+      .setWordWrapWidth(w - 24);
   }
 
   update(_, delta) {

@@ -1,4 +1,5 @@
 import { sfx } from "../audio.js";
+import { music } from "../music.js";
 import { getSafeInsets, isFullscreen, toggleFullscreen } from "../fullscreen.js";
 
 export class UIScene extends Phaser.Scene {
@@ -117,6 +118,8 @@ export class UIScene extends Phaser.Scene {
       this.muteText.setText(m ? "SFX OFF" : "SFX ON");
       if (!m) sfx.click();
     });
+
+    this.musicText = music.addToggleButton(this, { fontSize: "12px", depth: 20 });
 
     this.pauseIcon = this.add.image(0, 0, "btn_pause_icon")
       .setInteractive({ useHandCursor: true })
@@ -323,6 +326,12 @@ export class UIScene extends Phaser.Scene {
       .setFontSize(`${isPortrait ? 14 : Math.max(14, Math.min(18, Math.floor(h * 0.032)))}px`);
     this.muteText.setPosition(rightEdge, padTop + (isPortrait ? 22 : 26));
     this.fsBtn.setPosition(rightEdge - this.muteText.width - 6, padTop + (isPortrait ? 22 : 26));
+    if (isPortrait) {
+      // Narrow screens: music toggle drops to its own row under SFX so it never covers the HP panel.
+      this.musicText.setPosition(rightEdge, padTop + 22 + this.muteText.height + 4);
+    } else {
+      this.musicText.setPosition(this.fsBtn.x - this.fsBtn.width - 6, padTop + 26);
+    }
     this.fsBtn.setText(isFullscreen(this) ? "EXIT FS" : "FULL");
 
     // Boss bar centered at top (below top HUD in portrait so it never overlaps)
