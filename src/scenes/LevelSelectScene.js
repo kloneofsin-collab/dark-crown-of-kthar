@@ -1,5 +1,5 @@
 import { getAllLevelMetas, ACTS } from "../levels.js";
-import { loadSave } from "../storage.js";
+import { loadSave, resetRunState } from "../storage.js";
 import { sfx } from "../audio.js";
 import { getSafeInsets } from "../fullscreen.js";
 
@@ -93,7 +93,8 @@ export class LevelSelectScene extends Phaser.Scene {
         bg.on("pointerout", () => bg.setFillStyle(0x1a090e, 0.94));
         bg.on("pointerdown", () => {
           sfx.click();
-          this.scene.start("GameScene", { levelId: lvl.id, score: 0 });
+          const run = resetRunState();
+          this.scene.start("GameScene", { levelId: lvl.id, score: 0, ...run });
         });
       }
     });

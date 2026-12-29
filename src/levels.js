@@ -436,7 +436,6 @@ export function buildLevelData(id) {
     }
     for (const p of pieces) {
       platforms.push({ x: p.x, y: p.top + 13, w: p.w, tier: "ledge", top: p.top, role: "highroad" });
-      pickups.push({ x: p.x + p.w / 2, y: p.top - 36, kind: rand() < 0.5 ? "health" : "energy" });
     }
     reserve(x0, x0 + total);
     return true;
@@ -506,7 +505,6 @@ export function buildLevelData(id) {
     }
     for (const p of pieces) {
       platforms.push({ x: p.x, y: p.top + 13, w: p.w, tier: "ledge", top: p.top, role: "highroad" });
-      pickups.push({ x: p.x + p.w / 2, y: p.top - 36, kind: rand() < 0.5 ? "health" : "energy" });
     }
     reserve(x0, x0 + total);
     return true;
@@ -532,7 +530,6 @@ export function buildLevelData(id) {
 
   for (const s of mergedGround) {
     if (s.tier > 0 && s.x < playEnd - 200 && rand() < 0.45) {
-      pickups.push({ x: s.x + s.w * 0.5, y: s.top - 40, kind: rand() < 0.5 ? "health" : "energy" });
     }
   }
 
@@ -675,7 +672,50 @@ export function buildLevelData(id) {
     const bossTop = LOW - 170;
     platforms.push({ x: arenaStart + 150, y: bossTop + 13, w: 170, tier: "ledge", top: bossTop, role: "boss" });
     platforms.push({ x: arenaStart + 500, y: bossTop + 13, w: 170, tier: "ledge", top: bossTop, role: "boss" });
-    pickups.push({ x: arenaStart + 235, y: bossTop - 36, kind: "health" });
+  }
+
+  // Weapon Altars / Crates placed in select levels so players discover new weapons & upgrades
+  const weaponAltars = [];
+  const ALTAR_PLAN = {
+    1: "greatblade",
+    2: "daggers",
+    4: "lance",
+    6: "upgrade",
+    8: "greatblade",
+    10: "daggers",
+    12: "upgrade",
+    14: "lance",
+    16: "upgrade",
+    18: "greatblade",
+    20: "lance",
+    22: "daggers",
+    24: "upgrade",
+  };
+  if (ALTAR_PLAN[id]) {
+    const targetX = id === 1 ? 1450 : playEnd * 0.38;
+    const hosts = mergedGround
+      .filter((g) => g.w >= 260 && g.x > 620 && g.x + g.w < playEnd - 180)
+      .sort((a, b) => Math.abs(a.x + a.w * 0.5 - targetX) - Math.abs(b.x + b.w * 0.5 - targetX));
+    for (const host of hosts) {
+      let ax = Math.round(host.x + host.w * 0.5);
+      // Avoid checkpoints, spikes, and moving platform sweeps
+      const safe = (x) =>
+        !checkpoints.some((c) => Math.abs(c.x - x) < 120) &&
+        !spikes.some((sp) => Math.abs(sp.x - x) < 110) &&
+        !movingPlatforms.some((mp) => { const sw = sweepRect(mp); return x > sw.l - 48 && x < sw.r + 48; });
+      if (!safe(ax)) {
+        for (const off of [-110, 110, -170, 170]) {
+          if (ax + off > host.x + 70 && ax + off < host.x + host.w - 70 && safe(ax + off)) {
+            ax += off;
+            break;
+          }
+        }
+      }
+      if (safe(ax)) {
+        weaponAltars.push({ x: ax, y: host.top, reward: ALTAR_PLAN[id] });
+        break;
+      }
+    }
   }
 
   return {
@@ -691,6 +731,7 @@ export function buildLevelData(id) {
     spikes,
     checkpoints,
     pickups,
+    weaponAltars,
     enemies,
     rockZones,
     climbs,

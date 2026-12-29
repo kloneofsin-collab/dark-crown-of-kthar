@@ -319,6 +319,153 @@ export class BootScene extends Phaser.Scene {
     g.strokeEllipse(48, 80, 74, 134);
     g.generateTexture("fx_portal", 96, 160);
 
+
+    // Soft ground contact shadow
+    g.clear();
+    g.fillStyle(0x000000, 0.42);
+    g.fillEllipse(48, 12, 84, 18);
+    g.fillStyle(0x000000, 0.24);
+    g.fillEllipse(48, 12, 94, 22);
+    g.generateTexture("fx_shadow", 96, 24);
+
+    // Crimson Greatblade sweeping arc
+    g.clear();
+    g.fillStyle(0xff1f3a, 0.85);
+    g.beginPath();
+    g.arc(38, 88, 80, -Math.PI * 0.52, Math.PI * 0.52, false);
+    g.arc(16, 88, 56, Math.PI * 0.46, -Math.PI * 0.46, true);
+    g.closePath();
+    g.fillPath();
+    g.lineStyle(4, 0xffc078, 1);
+    g.beginPath();
+    g.arc(38, 88, 79, -Math.PI * 0.48, Math.PI * 0.48, false);
+    g.strokePath();
+    g.generateTexture("fx_slash_greatblade", 132, 176);
+
+    // Shadow Twin Daggers rapid X-arc
+    g.clear();
+    g.fillStyle(0xd946ef, 0.88);
+    g.beginPath();
+    g.arc(26, 48, 42, -Math.PI * 0.45, Math.PI * 0.45, false);
+    g.arc(14, 48, 30, Math.PI * 0.42, -Math.PI * 0.42, true);
+    g.closePath();
+    g.fillPath();
+    g.lineStyle(3, 0xffd0f5, 1);
+    g.beginPath();
+    g.arc(26, 48, 41, -Math.PI * 0.4, Math.PI * 0.4, false);
+    g.strokePath();
+    g.generateTexture("fx_slash_daggers", 76, 96);
+
+    // Astral Crystal Lance piercing thrust beam
+    g.clear();
+    g.fillStyle(0x38bdf8, 0.32);
+    g.fillEllipse(84, 32, 160, 44);
+    g.fillStyle(0x7dd3fc, 0.92);
+    g.fillPoints([
+      { x: 6, y: 32 }, { x: 46, y: 12 }, { x: 162, y: 32 }, { x: 46, y: 52 },
+    ], true);
+    g.fillStyle(0xf0f9ff, 1);
+    g.fillPoints([
+      { x: 24, y: 32 }, { x: 64, y: 22 }, { x: 154, y: 32 }, { x: 64, y: 42 },
+    ], true);
+    g.generateTexture("fx_slash_lance", 168, 64);
+
+    // Jaw-snap bite fang arc
+    g.clear();
+    g.fillStyle(0xff2040, 0.92);
+    for (let i = 0; i < 5; i++) {
+      const x0 = 6 + i * 14;
+      g.fillTriangle(x0, 4, x0 + 7, 28, x0 + 14, 4);
+      g.fillStyle(0xffe0e6, 0.95);
+      g.fillTriangle(x0 + 3, 4, x0 + 7, 22, x0 + 11, 4);
+      g.fillStyle(0xff2040, 0.92);
+    }
+    g.generateTexture("fx_jaw", 82, 32);
+
+    // Grab claw ring
+    g.clear();
+    g.lineStyle(4, 0xff2244, 0.92);
+    g.strokeCircle(32, 32, 26);
+    g.lineStyle(2, 0xff99aa, 0.95);
+    for (let i = 0; i < 6; i++) {
+      const a = (Math.PI * 2 * i) / 6;
+      g.beginPath();
+      g.moveTo(32 + Math.cos(a) * 14, 32 + Math.sin(a) * 14);
+      g.lineTo(32 + Math.cos(a) * 30, 32 + Math.sin(a) * 30);
+      g.strokePath();
+    }
+    g.generateTexture("fx_grab_claw", 64, 64);
+
+    // Extra Life (1-UP) golden-crimson winged heart crest
+    g.clear();
+    g.fillStyle(0xffd700, 0.34);
+    g.fillCircle(20, 20, 19);
+    g.fillStyle(0xff2a4b, 1);
+    g.fillCircle(14, 15, 7);
+    g.fillCircle(26, 15, 7);
+    g.fillTriangle(7, 17, 33, 17, 20, 33);
+    g.lineStyle(2, 0xffe680, 1);
+    g.strokeCircle(20, 20, 16);
+    g.fillStyle(0xfff5cc, 1);
+    g.fillCircle(15, 14, 2.5);
+    g.generateTexture("fx_life", 40, 40);
+
+    // Weapon pickups & upgrade shard
+    const makeWeaponIcon = (key, color, accent, shape) => {
+      g.clear();
+      g.fillStyle(color, 0.28);
+      g.fillCircle(22, 22, 20);
+      g.lineStyle(2, accent, 0.95);
+      g.strokeCircle(22, 22, 18);
+      if (shape === "greatblade") {
+        g.fillStyle(color, 1);
+        g.fillPoints([{ x: 18, y: 6 }, { x: 26, y: 6 }, { x: 28, y: 28 }, { x: 16, y: 28 }], true);
+        g.fillStyle(accent, 1);
+        g.fillRect(11, 27, 22, 4);
+        g.fillRect(20, 31, 4, 8);
+      } else if (shape === "daggers") {
+        g.fillStyle(color, 1);
+        g.fillTriangle(10, 10, 22, 26, 15, 28);
+        g.fillTriangle(34, 10, 22, 26, 29, 28);
+        g.fillStyle(accent, 1);
+        g.fillCircle(22, 28, 4);
+      } else if (shape === "lance") {
+        g.fillStyle(accent, 1);
+        g.fillRect(20, 14, 4, 24);
+        g.fillStyle(color, 1);
+        g.fillTriangle(22, 4, 30, 18, 14, 18);
+      } else if (shape === "upgrade") {
+        g.fillStyle(0xffd700, 1);
+        g.fillPoints([{ x: 22, y: 5 }, { x: 35, y: 22 }, { x: 22, y: 39 }, { x: 9, y: 22 }], true);
+        g.fillStyle(0xfff7cc, 1);
+        g.fillPoints([{ x: 22, y: 12 }, { x: 29, y: 22 }, { x: 22, y: 32 }, { x: 15, y: 22 }], true);
+      } else {
+        g.fillStyle(color, 1);
+        g.fillTriangle(22, 5, 27, 27, 17, 27);
+        g.fillStyle(accent, 1);
+        g.fillRect(14, 27, 16, 4);
+        g.fillRect(20, 31, 4, 7);
+      }
+      g.generateTexture(key, 44, 44);
+    };
+    makeWeaponIcon("fx_weapon_blade", 0x55d6ff, 0xd8f8ff, "blade");
+    makeWeaponIcon("fx_weapon_greatblade", 0xff2a44, 0xffc078, "greatblade");
+    makeWeaponIcon("fx_weapon_daggers", 0xd946ef, 0xffb8f0, "daggers");
+    makeWeaponIcon("fx_weapon_lance", 0x38bdf8, 0xe0f7ff, "lance");
+    makeWeaponIcon("fx_weapon_upgrade", 0xf59e0b, 0xfff3b0, "upgrade");
+
+    // Gothic Weapon Altar / Crate pedestal
+    g.clear();
+    g.fillStyle(0x1b0c12, 1);
+    g.fillRoundedRect(4, 26, 48, 22, 4);
+    g.fillStyle(0x3a1420, 1);
+    g.fillRect(8, 22, 40, 6);
+    g.lineStyle(2, 0xc9384a, 0.95);
+    g.strokeRoundedRect(4, 26, 48, 22, 4);
+    g.fillStyle(0xffd700, 0.85);
+    g.fillRect(22, 30, 12, 10);
+    g.generateTexture("fx_altar", 56, 48);
+
     g.destroy();
     // Painted act terrain is loaded from assets/tiles.
   }

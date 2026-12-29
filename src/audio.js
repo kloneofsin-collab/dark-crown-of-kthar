@@ -138,6 +138,48 @@ class SoundFX {
   click() {
     this.tone(420, 260, 0.06, "triangle", 0.08);
   }
+
+  heavySlash() {
+    this.tone(240, 72, 0.22, "sawtooth", 0.2);
+    this.noise(0.14, 0.14);
+  }
+
+  daggerSlash() {
+    this.tone(760, 290, 0.08, "triangle", 0.13);
+    this.noise(0.05, 0.08);
+  }
+
+  lanceThrust() {
+    this.tone(540, 190, 0.14, "sine", 0.16);
+    this.tone(860, 420, 0.09, "triangle", 0.1);
+  }
+
+  bite() {
+    this.tone(180, 62, 0.13, "sawtooth", 0.18);
+    this.noise(0.09, 0.14);
+  }
+
+  grab() {
+    this.tone(150, 95, 0.18, "square", 0.14);
+    this.tone(110, 70, 0.22, "sawtooth", 0.12);
+  }
+
+  grabBreak() {
+    this.tone(320, 680, 0.16, "triangle", 0.18);
+    this.noise(0.08, 0.1);
+  }
+
+  extraLife() {
+    [523, 659, 784, 1046].forEach((f, i) => {
+      setTimeout(() => this.tone(f, f * 1.06, 0.14, "triangle", 0.18), i * 75);
+    });
+  }
+
+  weaponPickup() {
+    [392, 523, 659, 880].forEach((f, i) => {
+      setTimeout(() => this.tone(f, f * 1.04, 0.13, "sawtooth", 0.14), i * 65);
+    });
+  }
 }
 
 export const sfx = new SoundFX();

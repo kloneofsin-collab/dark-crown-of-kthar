@@ -79,7 +79,8 @@ export class TitleScene extends Phaser.Scene {
     // START button
     this.startBtn = this.makeImageButton(0, 0, "btn_start", 0.72, () => {
       sfx.click();
-      this.scene.start("GameScene", { levelId: this.save.unlockedLevel, score: 0 });
+      const run = resetRunState();
+      this.scene.start("GameScene", { levelId: this.save.unlockedLevel, score: 0, ...run });
     }).setDepth(5);
 
     // LEVEL SELECT button
@@ -163,7 +164,8 @@ export class TitleScene extends Phaser.Scene {
 
     this.input.keyboard?.once("keydown-ENTER", () => {
       sfx.click();
-      this.scene.start("GameScene", { levelId: this.save.unlockedLevel, score: 0 });
+      const run = resetRunState();
+      this.scene.start("GameScene", { levelId: this.save.unlockedLevel, score: 0, ...run });
     });
   }
 

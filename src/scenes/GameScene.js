@@ -1,5 +1,6 @@
 import { buildLevelData } from "../levels.js";
-import { recordLevelClear } from "../storage.js";
+import { recordLevelClear, loadRunState, saveRunState, resetRunState } from "../storage.js";
+import { WEAPON_IDS, MAX_WEAPON_TIER, getWeapon, getWeaponDamage, getBoltDamage, formatWeaponLabel } from "../weapons.js";
 import { sfx } from "../audio.js";
 
 const ENEMY_CONFIGS = {
@@ -18,8 +19,13 @@ export class GameScene extends Phaser.Scene {
   }
 
   init(data) {
+    const run = loadRunState();
     this.levelId = data?.levelId || 1;
     this.score = data?.score || 0;
+    this.lives = Math.max(1, Math.min(9, data?.lives ?? run.lives ?? 3));
+    this.weaponId = data?.weaponId || run.weaponId || "blade";
+    this.weaponTier = Math.max(1, Math.min(MAX_WEAPON_TIER, data?.weaponTier ?? run.weaponTier ?? 1));
+    saveRunState({ lives: this.lives, weaponId: this.weaponId, weaponTier: this.weaponTier });
   }
 
   create() {
@@ -30,7 +36,12 @@ export class GameScene extends Phaser.Scene {
     this.bossTriggered = false;
     this.bossDefeated = !this.levelData.boss;
     this.bossEntity = null;
+    this.bossShadow = null;
+    this.bossSummons = [];
     this.elapsed = 0;
+    this.hitStopTimer = 0;
+    this.grabState = null;
+    this.activeSwingVisual = null;
 
     // Shared input state written by UIScene touch controls
     this.touchInput = {
@@ -217,7 +228,8 @@ export class GameScene extends Phaser.Scene {
     this.movingPlatforms = [];
     this.spikeGroup = this.physics.add.staticGroup();
     this.checkpointGroup = this.physics.add.staticGroup();
-    this.pickupGroup = this.physics.add.staticGroup();
+    this.pickupGroup = this.physics.add.group();
+    this.weaponAltarGroup = this.physics.add.staticGroup();
 
     const gy = this.levelData.groundY;
 
@@ -289,26 +301,30 @@ export class GameScene extends Phaser.Scene {
       shrine.setData("activated", false);
     }
 
-    // Health & Energy pickups
-    for (const pk of this.levelData.pickups) {
-      const key = pk.kind === "health" ? "fx_health" : "fx_energy";
-      const item = this.pickupGroup.create(pk.x, pk.y, key);
-      item.setDepth(5);
-      item.setData("kind", pk.kind);
+    // Weapon Altars / Crates (health & energy now come only from enemy drops)
+    for (const alt of (this.levelData.weaponAltars || [])) {
+      const ped = this.weaponAltarGroup.create(alt.x, alt.y - 22, "fx_altar");
+      ped.setDepth(4);
+      ped.refreshBody();
+      const iconKey = alt.reward === "upgrade" ? "fx_weapon_upgrade" : getWeapon(alt.reward).iconKey;
+      const relic = this.add.image(alt.x, alt.y - 60, iconKey).setDepth(6);
       this.tweens.add({
-        targets: item,
-        y: pk.y - 9,
-        duration: 1100,
+        targets: relic,
+        y: alt.y - 70,
+        duration: 950,
         yoyo: true,
         repeat: -1,
         ease: "Sine.easeInOut",
       });
+      ped.setData("reward", alt.reward);
+      ped.setData("relic", relic);
+      ped.setData("claimed", false);
     }
   }
 
   createPlayer() {
     this.respawnX = 160;
-    this.respawnY = this.levelData.groundY - 40;
+    this.respawnY = this.levelData.groundY;
 
     this.player = this.physics.add.sprite(this.respawnX, this.respawnY, "hero_zaryn_sheet", 0);
     this.player.setOrigin(0.5, 1);
@@ -316,10 +332,12 @@ export class GameScene extends Phaser.Scene {
     this.player.setDepth(10);
     this.player.setCollideWorldBounds(true);
 
-    // Trim body cleanly to Zaryn's core inside 192x208 frame & sink ~2px into ground
-    this.player.body.setSize(52, 154);
+    // Normalized 192x208 frames have feet at y=207; 50+158=208 grounds feet flush on surface
+    this.player.body.setSize(52, 158);
     this.player.body.setOffset(70, 50);
     this.player.play("zaryn_idle");
+    this.playerShadow = this.add.image(this.respawnX, this.levelData.groundY + 1, "fx_shadow")
+      .setDepth(4).setScale(0.68, 0.72).setAlpha(0.75);
 
     this.playerStats = {
       hp: 100,
@@ -342,6 +360,11 @@ export class GameScene extends Phaser.Scene {
       dustTimer: 0,
       capeTrailTimer: 0,
       wasOnFloor: false,
+      comboStep: 0,
+      comboTimer: 0,
+      swingState: null,
+      grabImmuneTimer: 0,
+      lastStruggleDir: 0,
     };
   }
 
@@ -360,7 +383,7 @@ export class GameScene extends Phaser.Scene {
       const texW = sprite.width;
       const texH = sprite.height;
       sprite.body.setSize(cfg.bodyW / cfg.scale, cfg.bodyH / cfg.scale);
-      sprite.body.setOffset((texW - cfg.bodyW / cfg.scale) / 2, texH - cfg.bodyH / cfg.scale - 3);
+      sprite.body.setOffset((texW - cfg.bodyW / cfg.scale) / 2, texH - cfg.bodyH / cfg.scale);
 
       if (cfg.flyer) {
         sprite.body.setAllowGravity(false);
@@ -388,6 +411,20 @@ export class GameScene extends Phaser.Scene {
         shootCd: 1.4 + Math.random() * 1.4,
         hitFlash: 0,
         bobPhase: Math.random() * Math.PI * 2,
+        state: "patrol",
+        stateTimer: 0,
+        attackKind: null,
+        attackCd: 0.7 + Math.random() * 0.7,
+        grabCd: 2.2 + Math.random() * 1.8,
+        alertMark: null,
+        biteDone: false,
+        diveStartX: e.x,
+        diveStartY: e.y,
+        diveTargetX: e.x,
+        diveTargetY: e.y,
+        diveProgress: 0,
+        squash: 0,
+        shadow: cfg.flyer ? null : this.add.image(e.x, e.y + 1, "fx_shadow").setDepth(4).setScale(0.62, 0.65).setAlpha(0.65),
       });
     }
   }
@@ -446,20 +483,48 @@ export class GameScene extends Phaser.Scene {
       this.emitHud();
     });
 
+    this.physics.add.collider(this.pickupGroup, this.groundGroup);
+    this.physics.add.collider(this.pickupGroup, this.platformGroup);
+
     this.physics.add.overlap(this.player, this.pickupGroup, (_, item) => {
+      if (!item.active) return;
       const kind = item.getData("kind");
       if (kind === "health") {
-        this.playerStats.hp = Math.min(this.playerStats.maxHp, this.playerStats.hp + 30);
+        this.playerStats.hp = Math.min(this.playerStats.maxHp, this.playerStats.hp + 28);
         this.burstParticles(item.x, item.y, 0xff3b5c, 12);
-        this.showToast("+30 HEALTH");
-      } else {
-        this.playerStats.energy = Math.min(this.playerStats.maxEnergy, this.playerStats.energy + 45);
-        this.score += 100;
+        this.showToast("+28 HEALTH");
+        sfx.pickup();
+      } else if (kind === "energy") {
+        this.playerStats.energy = Math.min(this.playerStats.maxEnergy, this.playerStats.energy + 42);
+        this.score += 80;
         this.burstParticles(item.x, item.y, 0x38bdf8, 12);
-        this.showToast("+45 CRYSTAL ENERGY");
+        this.showToast("+42 CRYSTAL ENERGY");
+        sfx.pickup();
+      } else if (kind === "life") {
+        this.lives = Math.min(9, this.lives + 1);
+        saveRunState({ lives: this.lives, weaponId: this.weaponId, weaponTier: this.weaponTier });
+        this.burstParticles(item.x, item.y, 0xffd700, 22);
+        this.showToast("+1 EXTRA LIFE!");
+        sfx.extraLife();
+      } else if (kind === "weapon") {
+        this.grantWeaponReward(item.getData("weaponId") || "greatblade", item.x, item.y);
+      } else if (kind === "upgrade") {
+        this.grantWeaponReward("upgrade", item.x, item.y);
       }
-      sfx.pickup();
       item.destroy();
+      this.emitHud();
+    });
+
+    this.physics.add.overlap(this.player, this.weaponAltarGroup, (_, altar) => {
+      if (!altar.active || altar.getData("claimed")) return;
+      altar.setData("claimed", true);
+      const relic = altar.getData("relic");
+      if (relic) {
+        this.tweens.killTweensOf(relic);
+        relic.destroy();
+      }
+      altar.setTint(0x665560);
+      this.grantWeaponReward(altar.getData("reward"), altar.x, altar.y - 40);
       this.emitHud();
     });
 
@@ -475,7 +540,7 @@ export class GameScene extends Phaser.Scene {
       const hitSet = bolt.getData("hitSet");
       if (hitSet && hitSet.has(enemy)) return;
       if (hitSet) hitSet.add(enemy);
-      this.damageEnemy(enemy, 46, bolt.body.velocity.x >= 0 ? 1 : -1);
+      this.damageEnemy(enemy, getBoltDamage(this.weaponId, this.weaponTier, 46), bolt.body.velocity.x >= 0 ? 1 : -1);
       this.burstParticles(bolt.x, bolt.y, 0x6ee7ff, 10);
       const pierce = (bolt.getData("pierce") || 0) - 1;
       bolt.setData("pierce", pierce);
@@ -542,11 +607,23 @@ export class GameScene extends Phaser.Scene {
     if (this.isPaused || this.isGameOver || this.isLevelComplete) return;
 
     const dt = Math.min(0.05, deltaMs / 1000);
+
+    // Brief hit-stop freeze on melee impacts for weighty feel
+    if (this.hitStopTimer > 0) {
+      this.hitStopTimer -= dt;
+      if (this.hitStopTimer <= 0) {
+        this.physics.resume();
+        if (this.player?.anims) this.player.anims.resume();
+      }
+      return;
+    }
+
     this.elapsed += dt;
 
     this.updateParallax();
     this.updateMovingPlatforms(dt);
     this.updatePlayer(dt);
+    this.updateSwingVisual(dt);
     this.updateEnemies(dt);
     this.updateBossTrigger();
     this.updateBoss(dt);
@@ -554,6 +631,8 @@ export class GameScene extends Phaser.Scene {
     this.updateBossCamera();
     this.updateBossIndicator();
     this.updateFallingRocks(dt);
+    this.updateDrops(dt);
+    this.updateShadows();
     this.cleanupProjectiles();
   }
 
@@ -694,6 +773,66 @@ export class GameScene extends Phaser.Scene {
       Phaser.Input.Keyboard.JustDown(this.keys.e)
     );
 
+    if (st.comboTimer > 0) {
+      st.comboTimer = Math.max(0, st.comboTimer - dt);
+      if (st.comboTimer === 0) st.comboStep = 0;
+    }
+    if (st.grabImmuneTimer > 0) {
+      st.grabImmuneTimer = Math.max(0, st.grabImmuneTimer - dt);
+    }
+
+    // Grabbed state: player is held briefly, takes small DoT, mashes attack/jump/left-right to burst free
+    if (this.grabState) {
+      const gs = this.grabState;
+      const holder = gs.holder;
+      if (!holder || !holder.active) {
+        this.releasePlayerGrab(false);
+      } else {
+        gs.timer -= dt;
+        gs.tickTimer -= dt;
+        const holdX = holder.x + (holder.flipX ? -34 : 34);
+        this.player.setPosition(
+          Phaser.Math.Clamp(holdX, this.bossTriggered ? this.levelData.arenaStart : 24, this.levelData.length - 36),
+          holder.y
+        );
+        body.setVelocity(0, 0);
+        const dirInput = (moveRight ? 1 : 0) - (moveLeft ? 1 : 0);
+        const mashDir = dirInput !== 0 && dirInput !== st.lastStruggleDir;
+        if (dirInput !== 0) st.lastStruggleDir = dirInput;
+        const mashed = keyAttackJust || this.touchInput.attackPressed || keyJumpJust || this.touchInput.jumpPressed || mashDir;
+        this.touchInput.attackPressed = false;
+        this.touchInput.jumpPressed = false;
+        if (mashed) {
+          gs.struggle += 1;
+          this.player.x += (gs.struggle % 2 === 0 ? 5 : -5);
+          this.burstParticles(this.player.x, this.player.y - 68, 0x6ee7ff, 5);
+          this.events.emit("grab-state", { active: true, struggle: gs.struggle, needed: gs.needed });
+          if (gs.struggle >= gs.needed) {
+            this.releasePlayerGrab(true);
+            return;
+          }
+        }
+        if (gs.tickTimer <= 0) {
+          gs.tickTimer = 0.5;
+          st.hp = Math.max(1, st.hp - gs.dotDmg);
+          this.player.setTint(0xff3344);
+          this.time.delayedCall(110, () => { if (this.player?.active) this.player.clearTint(); });
+          sfx.playerHurt();
+          this.emitHud();
+        }
+        if (gs.clawFx?.active) {
+          gs.clawFx.setPosition(this.player.x, this.player.y - 66);
+          gs.clawFx.rotation += dt * 4.5;
+        }
+        if (this.player.anims.currentAnim?.key !== "zaryn_hurt") this.player.play("zaryn_hurt", true);
+        if (gs.timer <= 0) {
+          if (gs.onExpireThrow) gs.onExpireThrow();
+          this.releasePlayerGrab(false);
+        }
+        return;
+      }
+    }
+
     if (keyJumpJust || this.touchInput.jumpPressed) {
       st.jumpBuffer = 0.14;
       this.touchInput.jumpPressed = false;
@@ -729,9 +868,42 @@ export class GameScene extends Phaser.Scene {
     }
     body.setVelocityX(vx);
 
-    // Smooth facing flip recovery
+    // Smooth facing flip recovery + weapon swing anticipation/follow-through squash & stretch
     st.flipEase = Phaser.Math.Linear(st.flipEase, 1.0, Math.min(1, dt * 22));
-    this.player.setScale(st.baseScale * st.flipEase, st.baseScale);
+    let sx = st.baseScale * st.flipEase;
+    let sy = st.baseScale;
+    if (st.swingState) {
+      const sw = st.swingState;
+      sw.t += dt;
+      if (sw.phase === "windup") {
+        // Anticipation crouch/pull-back
+        sx *= 0.9;
+        sy *= 1.07;
+        if (sw.t >= sw.windup) {
+          sw.phase = "active";
+          sw.t = 0;
+          this.executeWeaponSwing(sw);
+        }
+      } else if (sw.phase === "active") {
+        // Stretch forward during swing
+        sx *= 1.12;
+        sy *= 0.94;
+        if (sw.t >= sw.swingTime) {
+          sw.phase = "follow";
+          sw.t = 0;
+        }
+      } else if (sw.phase === "follow") {
+        sx *= 1.03;
+        sy *= 0.98;
+        if (sw.t >= sw.followThrough) {
+          st.swingState = null;
+        }
+      }
+    } else if (st.castAnimTimer > 0) {
+      sx *= 0.94;
+      sy *= 1.06;
+    }
+    this.player.setScale(sx, sy);
 
     // Jump & Double Jump
     if (st.jumpBuffer > 0) {
@@ -843,70 +1015,272 @@ export class GameScene extends Phaser.Scene {
 
   performSpearAttack() {
     const st = this.playerStats;
-    st.attackCooldown = 0.28;
-    st.attackAnimTimer = 0.2;
-    sfx.spear();
+    const w = getWeapon(this.weaponId);
+    const stepIndex = st.comboTimer > 0 ? st.comboStep % w.combo.length : 0;
+    const step = w.combo[stepIndex];
 
-    const dir = st.facing;
-    const hitX = this.player.x + dir * 68;
-    const hitY = this.player.y - 66;
+    st.comboStep = (stepIndex + 1) % w.combo.length;
+    st.comboTimer = 0.68;
+    st.attackCooldown = w.cooldown;
+    st.attackAnimTimer = w.windup + w.swingTime + w.followThrough;
 
-    const slash = this.add.image(hitX, hitY, "fx_slash")
+    st.swingState = {
+      weapon: w,
+      stepIndex,
+      step,
+      dir: st.facing,
+      phase: "windup",
+      t: 0,
+      windup: w.windup,
+      swingTime: w.swingTime,
+      followThrough: w.followThrough,
+      hitSet: new Set(),
+    };
+
+    // Subtle anticipation pull-back & weapon glint
+    this.player.body.setVelocityX(this.player.body.velocity.x * 0.45 - st.facing * 45);
+    const glint = this.add.circle(this.player.x - st.facing * 18, this.player.y - 76, 8, w.accent, 0.85)
+      .setDepth(13).setBlendMode("ADD");
+    this.tweens.add({ targets: glint, scale: 2.0, alpha: 0, duration: Math.max(55, w.windup * 1000), onComplete: () => glint.destroy() });
+  }
+
+  executeWeaponSwing(sw) {
+    const st = this.playerStats;
+    const { weapon: w, step, stepIndex, dir } = sw;
+
+    // Weapon-specific swing sound
+    if (w.id === "greatblade") sfx.heavySlash();
+    else if (w.id === "daggers") sfx.daggerSlash();
+    else if (w.id === "lance") sfx.lanceThrust();
+    else sfx.spear();
+
+    // Forward lunge impulse
+    const lungeVx = dir * (step.lunge || w.lunge);
+    this.player.body.setVelocityX(lungeVx);
+    if (this.player.body.blocked.down) {
+      this.spawnDust(this.player.x - dir * 10, this.player.y - 3, 4, 70);
+    }
+
+    // Spawn animated swing visual that follows Zaryn and sweeps along an arc (or thrusts for Lance)
+    if (this.activeSwingVisual?.sprite?.active) {
+      this.activeSwingVisual.sprite.destroy();
+    }
+    const offsetX = step.thrust ? dir * (w.reach * 0.56) : dir * (w.reach * 0.48);
+    const offsetY = -66;
+    const sprite = this.add.image(this.player.x + offsetX, this.player.y + offsetY, w.slashKey)
       .setFlipX(dir < 0)
-      .setScale(0.95)
-      .setDepth(12)
-      .setBlendMode("ADD");
-    this.tweens.add({
-      targets: slash,
-      x: hitX + dir * 24,
-      alpha: 0,
-      scaleX: 1.25,
-      scaleY: 1.15,
-      duration: 150,
-      onComplete: () => slash.destroy(),
-    });
+      .setScale(step.scale * (step.thrust ? 0.85 : 0.95))
+      .setDepth(13)
+      .setBlendMode("ADD")
+      .setAlpha(0.96);
 
-    const hitRect = new Phaser.Geom.Rectangle(hitX - 68, hitY - 58, 136, 116);
+    const startRot = dir * step.arcStart;
+    const endRot = dir * step.arcEnd;
+    sprite.setRotation(startRot);
+
+    this.activeSwingVisual = {
+      sprite,
+      dir,
+      offsetX,
+      offsetY,
+      startRot,
+      endRot,
+      thrust: Boolean(step.thrust),
+      baseScale: step.scale,
+      t: 0,
+      duration: Math.max(0.11, w.swingTime + 0.045),
+    };
+
+    // Twin daggers finisher adds a second crossed slash arc
+    if (w.id === "daggers" && step.doubleHit) {
+      const cross = this.add.image(this.player.x + offsetX * 1.05, this.player.y + offsetY, w.slashKey)
+        .setFlipX(dir < 0).setFlipY(true).setScale(step.scale * 1.08).setDepth(13).setBlendMode("ADD").setRotation(-startRot);
+      this.tweens.add({ targets: cross, rotation: -endRot, alpha: 0, scale: step.scale * 1.32, duration: 150, onComplete: () => cross.destroy() });
+    }
+
+    // Trail sparks along the weapon arc
+    this.burstParticles(this.player.x + dir * (w.reach * 0.65), this.player.y - 66, w.color, step.label === "heavy" ? 10 : 5);
+
+    // Hitbox detection
+    const dmg = getWeaponDamage(this.weaponId, this.weaponTier, stepIndex);
+    const hitX = this.player.x + dir * (w.reach * 0.54);
+    const hitY = this.player.y - 66;
+    const hitRect = new Phaser.Geom.Rectangle(hitX - w.reach * 0.55, hitY - w.hitHeight * 0.5, w.reach * 1.1, w.hitHeight);
+
     const allTargets = [...this.enemyGroup.getChildren()];
     if (this.bossEntity && this.bossEntity.active) allTargets.push(this.bossEntity);
 
+    let landedHit = false;
     for (const target of allTargets) {
-      if (!target.active) continue;
+      if (!target.active || sw.hitSet.has(target)) continue;
       const bounds = target.getBounds();
       if (Phaser.Geom.Intersects.RectangleToRectangle(hitRect, bounds)) {
-        if (target === this.bossEntity) {
-          this.damageBoss(26, dir);
-        } else {
-          this.damageEnemy(target, 28, dir);
+        sw.hitSet.add(target);
+        landedHit = true;
+        const hits = step.doubleHit ? 2 : 1;
+        for (let h = 0; h < hits; h++) {
+          if (!target.active) break;
+          if (target === this.bossEntity) {
+            this.damageBoss(Math.round(dmg / (hits === 2 ? 1.55 : 1)), dir, w.knockback);
+          } else {
+            this.damageEnemy(target, Math.round(dmg / (hits === 2 ? 1.55 : 1)), dir, w.knockback);
+          }
         }
-        st.energy = Math.min(st.maxEnergy, st.energy + 8);
+        st.energy = Math.min(st.maxEnergy, st.energy + (step.label === "heavy" ? 11 : 7));
+        this.burstParticles(target.x, target.y - 62, w.accent, step.label === "heavy" ? 14 : 8);
       }
     }
+
+    if (landedHit) {
+      const stopDur = step.hitStop || w.hitStop;
+      const kick = step.kick || w.cameraKick;
+      this.triggerHitStop(stopDur);
+      this.cameras.main.shake(95, kick);
+    }
+  }
+
+  updateSwingVisual(dt) {
+    const v = this.activeSwingVisual;
+    if (!v) return;
+    if (!v.sprite?.active) {
+      this.activeSwingVisual = null;
+      return;
+    }
+    v.t += dt;
+    const p = Phaser.Math.Clamp(v.t / v.duration, 0, 1);
+    const ease = 1 - Math.pow(1 - p, 3);
+    const extraX = v.thrust ? v.dir * ease * 36 : v.dir * ease * 18;
+    v.sprite.setPosition(this.player.x + v.offsetX + extraX, this.player.y + v.offsetY);
+    v.sprite.setRotation(Phaser.Math.Linear(v.startRot, v.endRot, ease));
+    v.sprite.setScale(v.baseScale * (1 + ease * 0.22));
+    v.sprite.setAlpha(1 - p * 0.92);
+    if (p >= 1) {
+      v.sprite.destroy();
+      this.activeSwingVisual = null;
+    }
+  }
+
+  triggerHitStop(duration) {
+    if (this.isPaused || this.isGameOver || this.isLevelComplete) return;
+    this.hitStopTimer = Math.max(this.hitStopTimer, duration);
+    this.physics.pause();
+    if (this.player?.anims) this.player.anims.pause();
   }
 
   performCrystalBolt() {
     const st = this.playerStats;
+    const w = getWeapon(this.weaponId);
     if (st.energy < 32) {
       this.showToast("CRYSTAL ENERGY RECHARGING");
       return;
     }
     st.energy -= 32;
-    st.specialCooldown = 0.48;
-    st.castAnimTimer = 0.22;
+    st.specialCooldown = w.boltCooldown;
+    st.castAnimTimer = 0.26;
     sfx.crystalBolt();
 
     const dir = st.facing;
-    const bolt = this.playerBolts.create(this.player.x + dir * 56, this.player.y - 68, "fx_crystal_bolt");
+    // Cast recoil kickback + brief camera kick
+    this.player.body.setVelocityX(this.player.body.velocity.x * 0.35 - dir * 115);
+    this.cameras.main.shake(70, 0.003);
+
+    const muzzleX = this.player.x + dir * 56;
+    const muzzleY = this.player.y - 68;
+    const flare = this.add.circle(muzzleX, muzzleY, 16, w.boltTint, 0.9).setDepth(13).setBlendMode("ADD");
+    this.tweens.add({ targets: flare, scale: 2.1, alpha: 0, duration: 150, onComplete: () => flare.destroy() });
+
+    const bolt = this.playerBolts.create(muzzleX, muzzleY, "fx_crystal_bolt");
     bolt.setFlipX(dir < 0);
+    bolt.setTint(w.boltTint);
+    bolt.setScale(1 + (this.weaponTier - 1) * 0.08);
     bolt.setDepth(12);
     bolt.setBlendMode("ADD");
-    bolt.body.setVelocityX(dir * 720);
-    bolt.setData("pierce", 2);
+    bolt.body.setVelocityX(dir * 750);
+    bolt.setData("pierce", w.boltPierce);
     bolt.setData("hitSet", new Set());
     bolt.setData("born", this.elapsed);
 
-    this.burstParticles(this.player.x + dir * 48, this.player.y - 68, 0x6ee7ff, 8);
+    this.burstParticles(this.player.x + dir * 48, this.player.y - 68, w.boltTint, 10);
     this.emitHud();
+  }
+
+  triggerBiteFx(x, y, dir, scale = 1.0) {
+    sfx.bite();
+    const topJaw = this.add.image(x + dir * 24, y - 22 * scale, "fx_jaw")
+      .setDepth(15).setScale(scale).setBlendMode("ADD");
+    const botJaw = this.add.image(x + dir * 24, y + 22 * scale, "fx_jaw")
+      .setDepth(15).setScale(scale).setFlipY(true).setBlendMode("ADD");
+    this.tweens.add({
+      targets: topJaw,
+      y: y - 4 * scale,
+      alpha: 0.15,
+      duration: 160,
+      ease: "Back.easeIn",
+      onComplete: () => topJaw.destroy(),
+    });
+    this.tweens.add({
+      targets: botJaw,
+      y: y + 4 * scale,
+      alpha: 0.15,
+      duration: 160,
+      ease: "Back.easeIn",
+      onComplete: () => botJaw.destroy(),
+    });
+    this.burstParticles(x + dir * 24, y, 0xff2244, 8);
+  }
+
+  startPlayerGrab(holder, opts = {}) {
+    const st = this.playerStats;
+    if (this.grabState || st.grabImmuneTimer > 0 || st.invulnTimer > 0 || this.isGameOver || this.isLevelComplete) {
+      return false;
+    }
+    sfx.grab();
+    const clawFx = this.add.image(this.player.x, this.player.y - 66, "fx_grab_claw")
+      .setDepth(15).setBlendMode("ADD").setScale(1.1);
+    this.grabState = {
+      holder,
+      timer: opts.duration ?? 2.1,
+      tickTimer: 0.45,
+      dotDmg: opts.dotDmg ?? 6,
+      struggle: 0,
+      needed: opts.needed ?? 4,
+      clawFx,
+      onExpireThrow: opts.onExpireThrow || null,
+    };
+    this.player.body.setVelocity(0, 0);
+    this.cameras.main.shake(120, 0.006);
+    this.events.emit("grab-state", { active: true, struggle: 0, needed: this.grabState.needed });
+    return true;
+  }
+
+  releasePlayerGrab(escapedByPlayer) {
+    if (!this.grabState) return;
+    const gs = this.grabState;
+    this.grabState = null;
+    if (gs.clawFx?.active) gs.clawFx.destroy();
+    this.events.emit("grab-state", { active: false, struggle: 0, needed: 4 });
+
+    const st = this.playerStats;
+    st.invulnTimer = 1.1;
+    st.grabImmuneTimer = 3.6;
+
+    if (escapedByPlayer) {
+      sfx.grabBreak();
+      this.burstParticles(this.player.x, this.player.y - 66, 0x6ee7ff, 18);
+      this.cameras.main.shake(110, 0.005);
+      if (gs.holder?.active) {
+        const push = gs.holder.x < this.player.x ? -1 : 1;
+        if (gs.holder === this.bossEntity) {
+          this.damageBoss(16, push, 1.0);
+        } else {
+          this.damageEnemy(gs.holder, 18, push, 1.35);
+          const ai = gs.holder.getData("ai");
+          if (ai) { ai.state = "recover"; ai.stateTimer = 0.7; ai.grabCd = 4.5; }
+        }
+      }
+      this.player.body.setVelocity((gs.holder && gs.holder.x > this.player.x ? -1 : 1) * 180, -210);
+      this.showToast("BROKE FREE!");
+    }
   }
 
   supportBounds(enemy) {
@@ -941,9 +1315,14 @@ export class GameScene extends Phaser.Scene {
       }
       if (ai.stun > 0) ai.stun -= dt;
       if (ai.turnCd > 0) ai.turnCd -= dt;
+      if (ai.attackCd > 0) ai.attackCd -= dt;
+      if (ai.grabCd > 0) ai.grabCd -= dt;
+      if (ai.squash > 0) ai.squash = Math.max(0, ai.squash - dt * 5);
 
       // Fallen into a pit: remove cleanly so no invisible hitbox lingers.
       if (enemy.y > 860) {
+        if (ai.shadow?.active) ai.shadow.destroy();
+        if (ai.alertMark?.active) ai.alertMark.destroy();
         enemy.destroy();
         continue;
       }
@@ -951,106 +1330,266 @@ export class GameScene extends Phaser.Scene {
       const dist = Phaser.Math.Distance.Between(enemy.x, enemy.y, px, py);
       if (dist > 1100) {
         enemy.body.setVelocityX(0);
+        if (ai.animated) enemy.anims.pause();
+        continue;
+      }
+
+      // If this enemy is currently holding Zaryn in a grab, stay locked on Zaryn
+      if (this.grabState && this.grabState.holder === enemy) {
+        enemy.body.setVelocityX(0);
+        enemy.setScale(ai.baseScale * (1.06 + Math.sin(this.elapsed * 22) * 0.04), ai.baseScale * 0.96);
         continue;
       }
 
       if (ai.stun > 0) {
-        // Let knockback play out, but keep the enemy on its surface.
         if (!ai.flyer) {
           const bounds = this.supportBounds(enemy) || { minX: ai.minX, maxX: ai.maxX };
           if (enemy.x < bounds.minX) { enemy.x = bounds.minX; enemy.body.setVelocityX(Math.abs(enemy.body.velocity.x) * 0.2); }
           if (enemy.x > bounds.maxX) { enemy.x = bounds.maxX; enemy.body.setVelocityX(-Math.abs(enemy.body.velocity.x) * 0.2); }
         }
+        enemy.setScale(ai.baseScale * 0.92, ai.baseScale * 1.08);
         continue;
       }
 
+      // FLYERS: hover, telegraph, swoop/dive toward Zaryn, bite at bottom, pull back up
       if (ai.flyer) {
-        const targetX = dist < 440 ? px : (ai.minX + ai.maxX) * 0.5 + Math.sin(this.elapsed * 1.4 + ai.bobPhase) * 140;
-        const targetY = dist < 320 ? Math.min(this.levelData.groundY - 90, py - 110) : ai.homeY + Math.sin(this.elapsed * 2.6 + ai.bobPhase) * 28;
-        let dx = targetX - enemy.x;
-        let dy = targetY - enemy.y;
+        const dirToPlayer = px < enemy.x ? -1 : 1;
+        enemy.setFlipX(dirToPlayer < 0);
 
-        // Steer away from static platforms so flyers don't sit inside them.
-        for (const p of this.levelData.platforms) {
-          const left = p.x - 10;
-          const right = p.x + p.w + 10;
-          const top = p.y - 13 - 8;
-          const bot = p.y + 13 + 8;
-          if (enemy.x > left && enemy.x < right && enemy.y > top && enemy.y < bot + 50) {
-            dy += enemy.y < p.y ? -180 : 180;
+        if (ai.state === "windup") {
+          ai.stateTimer -= dt;
+          enemy.body.setVelocity(0, -25);
+          enemy.setTint(0xffaa66);
+          enemy.setScale(ai.baseScale * 1.12, ai.baseScale * 0.88);
+          if (ai.stateTimer <= 0) {
+            enemy.clearTint();
+            ai.state = "dive";
+            ai.diveStartX = enemy.x;
+            ai.diveStartY = enemy.y;
+            ai.diveTargetX = Phaser.Math.Clamp(px, ai.minX - 180, ai.maxX + 180);
+            ai.diveTargetY = Math.min(this.levelData.groundY - 42, py - 24);
+            ai.diveProgress = 0;
+            ai.biteDone = false;
           }
+          continue;
         }
 
+        if (ai.state === "dive") {
+          ai.diveProgress += dt * 1.65;
+          const t = Math.min(1, ai.diveProgress);
+          const sweepX = Phaser.Math.Linear(ai.diveStartX, ai.diveTargetX + dirToPlayer * 110, t);
+          const arch = Math.sin(t * Math.PI);
+          const sweepY = Phaser.Math.Linear(ai.diveStartY, ai.homeY, t) + arch * (ai.diveTargetY - ai.homeY);
+          enemy.body.setVelocity((sweepX - enemy.x) * 7, (sweepY - enemy.y) * 7);
+          enemy.setRotation(dirToPlayer * (0.28 - t * 0.56));
+          enemy.setScale(ai.baseScale * 1.08, ai.baseScale * 0.94);
+
+          if (!ai.biteDone && t >= 0.45 && t <= 0.62) {
+            ai.biteDone = true;
+            this.triggerBiteFx(enemy.x, enemy.y - 38, dirToPlayer, 0.85);
+            if (Phaser.Math.Distance.Between(enemy.x, enemy.y - 30, px, py - 60) < 92) {
+              this.damagePlayer(ai.dmg + 3, dirToPlayer);
+            }
+          }
+          if (t >= 1) {
+            ai.state = "patrol";
+            ai.attackCd = 2.4 + Math.random() * 1.2;
+            enemy.setRotation(0);
+          }
+          continue;
+        }
+
+        const targetX = dist < 460 ? px + Math.sin(this.elapsed * 1.8 + ai.bobPhase) * 120 : (ai.minX + ai.maxX) * 0.5 + Math.sin(this.elapsed * 1.4 + ai.bobPhase) * 140;
+        const targetY = dist < 380 ? Math.min(this.levelData.groundY - 120, py - 145) : ai.homeY + Math.sin(this.elapsed * 2.6 + ai.bobPhase) * 28;
         enemy.body.setVelocity(
-          Phaser.Math.Clamp(dx * 1.8, -ai.speed, ai.speed),
-          Phaser.Math.Clamp(dy * 2.2, -140, 140)
+          Phaser.Math.Clamp((targetX - enemy.x) * 2.1, -ai.speed * 1.15, ai.speed * 1.15),
+          Phaser.Math.Clamp((targetY - enemy.y) * 2.4, -140, 140)
         );
-        if (Math.abs(enemy.body.velocity.x) > 8) enemy.setFlipX(enemy.body.velocity.x < 0);
-      } else {
-        const bounds = this.supportBounds(enemy);
-        const minX = bounds ? Math.max(bounds.minX, ai.minX - 40) : ai.minX;
-        const maxX = bounds ? Math.min(bounds.maxX, ai.maxX + 40) : ai.maxX;
-        const lo = Math.min(minX, maxX - 8);
-        const hi = Math.max(maxX, minX + 8);
+        const pulse = Math.sin(this.elapsed * 6 + ai.bobPhase) * 0.05;
+        enemy.setScale(ai.baseScale * (1 + pulse), ai.baseScale * (1 - pulse));
+        enemy.setRotation(Phaser.Math.Clamp(enemy.body.velocity.x / 750, -0.22, 0.22));
 
-        const aggro = dist < 430 && Math.abs(py - enemy.y) < 150;
-        if (aggro) {
-          const chaseDir = px < enemy.x ? -1 : 1;
-          if (ai.ranged && dist < 240) {
-            enemy.body.setVelocityX(0);
-          } else {
-            enemy.body.setVelocityX(chaseDir * ai.speed);
-          }
-          ai.dir = chaseDir;
-        } else {
-          if (enemy.x <= lo + 2) ai.dir = 1;
-          if (enemy.x >= hi - 2) ai.dir = -1;
-          enemy.body.setVelocityX(ai.dir * ai.speed * 0.72);
+        if (dist < 340 && ai.attackCd <= 0) {
+          ai.state = "windup";
+          ai.stateTimer = 0.42;
+          const warn = this.add.circle(enemy.x, enemy.y - 48, 16, 0xff2244, 0.8).setDepth(14);
+          this.tweens.add({ targets: warn, scale: 2.0, alpha: 0, duration: 400, onComplete: () => warn.destroy() });
+          continue;
         }
 
-        // Edge / wall turnaround: never walk off the supporting surface.
-        if (enemy.x <= lo) {
-          enemy.x = lo;
-          if (enemy.body.velocity.x < 0) enemy.body.setVelocityX(0);
-          ai.dir = 1;
-        } else if (enemy.x >= hi) {
-          enemy.x = hi;
-          if (enemy.body.velocity.x > 0) enemy.body.setVelocityX(0);
-          ai.dir = -1;
+        ai.shootCd -= dt;
+        if (ai.ranged && dist < 470 && ai.shootCd <= 0) {
+          ai.shootCd = 2.4 + Math.random() * 1.1;
+          this.fireEnemyOrb(enemy.x, enemy.y - 44, px, py - 52, 275, ai.dmg);
         }
-        if (enemy.body.blocked.left) { ai.dir = 1; enemy.body.setVelocityX(Math.abs(ai.speed) * 0.5); }
-        if (enemy.body.blocked.right) { ai.dir = -1; enemy.body.setVelocityX(-Math.abs(ai.speed) * 0.5); }
-
-        if (Math.abs(enemy.body.velocity.x) > 8) enemy.setFlipX(enemy.body.velocity.x < 0);
-        else enemy.setFlipX(ai.dir < 0);
+        continue;
       }
+
+      // GROUND & PLATFORM ENEMIES: patrol -> alert -> approach -> windup -> bite/grab -> recover
+      const onFloor = enemy.body.blocked.down || enemy.body.touching.down;
+      const bounds = onFloor ? (this.supportBounds(enemy) || { minX: ai.minX, maxX: ai.maxX }) : { minX: ai.minX, maxX: ai.maxX };
+      if (onFloor && enemy.x < bounds.minX) {
+        enemy.x = bounds.minX;
+        if (enemy.body.velocity.x < 0) enemy.body.setVelocityX(0);
+        if (ai.dir < 0 && ai.turnCd <= 0) { ai.dir = 1; ai.turnCd = 0.25; }
+      } else if (onFloor && enemy.x > bounds.maxX) {
+        enemy.x = bounds.maxX;
+        if (enemy.body.velocity.x > 0) enemy.body.setVelocityX(0);
+        if (ai.dir > 0 && ai.turnCd <= 0) { ai.dir = -1; ai.turnCd = 0.25; }
+      }
+
+      const sameBand = Math.abs(py - enemy.y) < 120;
+      const dirToPlayer = px < enemy.x ? -1 : 1;
+      const canGrab = (ai.key === "grunt_1" || ai.key === "grunt_3" || ai.key === "grunt_4");
+      const canBite = (ai.key === "creature_1" || ai.key === "creature_3" || ai.key === "grunt_1" || ai.key === "grunt_3");
+
+      if (ai.state === "alert") {
+        ai.stateTimer -= dt;
+        enemy.body.setVelocityX(0);
+        ai.dir = dirToPlayer;
+        enemy.setFlipX(ai.dir < 0);
+        enemy.setScale(ai.baseScale * 0.94, ai.baseScale * 1.08);
+        if (ai.stateTimer <= 0) {
+          if (ai.alertMark?.active) { ai.alertMark.destroy(); ai.alertMark = null; }
+          ai.state = "approach";
+        }
+        continue;
+      }
+
+      if (ai.state === "windup") {
+        ai.stateTimer -= dt;
+        enemy.body.setVelocityX(0);
+        ai.dir = dirToPlayer;
+        enemy.setFlipX(ai.dir < 0);
+        enemy.setTint(ai.attackKind === "grab" ? 0xff6688 : 0xffcc66);
+        enemy.setScale(ai.baseScale * 1.12, ai.baseScale * 0.88);
+        if (ai.stateTimer <= 0) {
+          enemy.clearTint();
+          ai.state = "attack";
+          ai.stateTimer = ai.attackKind === "grab" ? 0.26 : 0.3;
+          ai.biteDone = false;
+          const lungeSpeed = ai.attackKind === "grab" ? 290 : 350;
+          enemy.body.setVelocityX(ai.dir * lungeSpeed);
+          if (onFloor && ai.attackKind === "bite") enemy.body.setVelocityY(-145);
+          ai.squash = 0.6;
+        }
+        continue;
+      }
+
+      if (ai.state === "attack") {
+        ai.stateTimer -= dt;
+        enemy.setScale(ai.baseScale * 1.15, ai.baseScale * 0.88);
+        if (enemy.x <= bounds.minX + 6 && enemy.body.velocity.x < 0) enemy.body.setVelocityX(0);
+        if (enemy.x >= bounds.maxX - 6 && enemy.body.velocity.x > 0) enemy.body.setVelocityX(0);
+
+        const hitDist = Math.abs(px - enemy.x);
+        const vertDist = Math.abs(py - enemy.y);
+
+        if (ai.attackKind === "bite" && !ai.biteDone && ai.stateTimer < 0.2) {
+          ai.biteDone = true;
+          this.triggerBiteFx(enemy.x, enemy.y - 46, ai.dir, ai.key.startsWith("creature") ? 1.05 : 0.85);
+          if (hitDist < 88 && vertDist < 72) {
+            this.damagePlayer(ai.dmg + 4, ai.dir);
+          }
+        } else if (ai.attackKind === "grab" && !ai.biteDone && hitDist < 66 && vertDist < 64) {
+          ai.biteDone = true;
+          if (this.startPlayerGrab(enemy, { duration: 2.1, dotDmg: Math.max(5, Math.round(ai.dmg * 0.38)), needed: 4 })) {
+            ai.grabCd = 5.5;
+            continue;
+          }
+        }
+
+        if (ai.stateTimer <= 0) {
+          ai.state = "recover";
+          ai.stateTimer = 0.55;
+          ai.attackCd = 1.25 + Math.random() * 0.65;
+          enemy.body.setVelocityX(enemy.body.velocity.x * 0.2);
+        }
+        continue;
+      }
+
+      if (ai.state === "recover") {
+        ai.stateTimer -= dt;
+        enemy.body.setVelocityX(enemy.body.velocity.x * 0.85);
+        enemy.setScale(ai.baseScale, ai.baseScale);
+        if (ai.stateTimer <= 0) ai.state = "approach";
+        continue;
+      }
+
+      if (ai.state === "patrol" && dist < 410 && sameBand) {
+        ai.state = "alert";
+        ai.stateTimer = 0.24;
+        ai.dir = dirToPlayer;
+        const mark = this.add.text(enemy.x, enemy.y - enemy.displayHeight - 10, "!", {
+          fontFamily: "'Cinzel', Georgia, serif", fontSize: "20px", fontStyle: "bold", color: "#ff3b5c", stroke: "#000000", strokeThickness: 4,
+        }).setOrigin(0.5).setDepth(14);
+        ai.alertMark = mark;
+        this.tweens.add({ targets: mark, y: mark.y - 14, alpha: 0, duration: 360, onComplete: () => { if (mark.active) mark.destroy(); } });
+        continue;
+      }
+
+      if (ai.state === "approach" && (dist > 540 || !sameBand)) {
+        ai.state = "patrol";
+      }
+
+      if (ai.state === "approach" && sameBand) {
+        if (Math.abs(px - enemy.x) > 26 && ai.turnCd <= 0) {
+          ai.dir = dirToPlayer;
+        }
+        const closeDist = Math.abs(px - enemy.x);
+        if (onFloor && ai.attackCd <= 0 && closeDist < 145) {
+          if (canGrab && closeDist < 102 && ai.grabCd <= 0 && !this.grabState && this.playerStats.grabImmuneTimer <= 0 && Math.random() < 0.48) {
+            ai.state = "windup";
+            ai.attackKind = "grab";
+            ai.stateTimer = 0.36;
+            const ring = this.add.image(enemy.x + ai.dir * 18, enemy.y - 54, "fx_grab_claw")
+              .setDepth(14).setScale(0.55).setAlpha(0.9).setBlendMode("ADD");
+            this.tweens.add({ targets: ring, scale: 1.15, alpha: 0, duration: 350, onComplete: () => ring.destroy() });
+            continue;
+          } else if (canBite && closeDist < 142) {
+            ai.state = "windup";
+            ai.attackKind = "bite";
+            ai.stateTimer = 0.3;
+            continue;
+          }
+        }
+      }
+
+      const desiredSpeed = ai.state === "approach" ? ai.speed * 1.12 : ai.speed * 0.72;
+      const atLeftEdge = enemy.x <= bounds.minX + 4 && ai.dir < 0;
+      const atRightEdge = enemy.x >= bounds.maxX - 4 && ai.dir > 0;
+      if (atLeftEdge || atRightEdge) {
+        enemy.body.setVelocityX(0);
+        if (ai.state === "patrol" && ai.turnCd <= 0) {
+          ai.dir *= -1;
+          ai.turnCd = 0.3;
+        }
+      } else {
+        enemy.body.setVelocityX(Phaser.Math.Linear(enemy.body.velocity.x, ai.dir * desiredSpeed, 0.18));
+      }
+      enemy.setFlipX(ai.dir < 0);
 
       const moving = Math.abs(enemy.body.velocity.x) > 15;
+      const bob = moving ? Math.sin(this.elapsed * 10 + ai.bobPhase) * 0.045 : Math.sin(this.elapsed * 3.5 + ai.bobPhase) * 0.02;
+      enemy.setScale(ai.baseScale * (1 + bob), ai.baseScale * (1 - bob));
+      enemy.setRotation(moving ? ai.dir * 0.05 : 0);
+
       if (ai.animated) {
-        const walkKey = `${ai.key}_walk`;
+        const animKey = ai.key + "_walk";
         if (moving) {
-          if (enemy.anims.currentAnim?.key !== walkKey) enemy.play(walkKey, true);
+          if (enemy.anims.currentAnim?.key !== animKey || !enemy.anims.isPlaying) {
+            enemy.play(animKey, true);
+          }
+          enemy.anims.timeScale = ai.state === "approach" ? 1.25 : 0.9;
         } else {
-          enemy.anims.stop();
-          enemy.setFrame(0);
-        }
-      } else {
-        const b = ai.baseScale;
-        if (moving || ai.flyer) {
-          const wave = Math.sin(this.elapsed * 10 + ai.bobPhase);
-          enemy.setScale(b + wave * 0.02, b - wave * 0.025);
-        } else {
-          enemy.setScale(b, b);
+          enemy.anims.pause();
         }
       }
 
-      if (ai.ranged && dist < 520 && dist > 70) {
-        ai.shootCd -= dt;
-        if (ai.shootCd <= 0) {
-          ai.shootCd = Math.max(1.3, 2.5 - this.levelId * 0.04);
-          const dir = px < enemy.x ? -1 : 1;
-          this.fireEnemyOrb(enemy.x + dir * 34, enemy.y - 62, px, py - 58, 340 + this.levelId * 6, ai.dmg);
-        }
+      ai.shootCd -= dt;
+      if (ai.ranged && dist < 440 && Math.abs(py - enemy.y) < 130 && ai.shootCd <= 0) {
+        ai.shootCd = 2.1 + Math.random() * 1.0;
+        this.fireEnemyOrb(enemy.x + ai.dir * 24, enemy.y - 68, px, py - 56, 305, ai.dmg);
       }
     }
   }
@@ -1164,7 +1703,7 @@ export class GameScene extends Phaser.Scene {
   spawnBoss() {
     const b = this.levelData.boss;
     const spawnX = this.levelData.length - 230;
-    const spawnY = b.type === "maw" ? this.levelData.groundY - 210 : this.levelData.groundY - 8;
+    const spawnY = b.type === "maw" ? this.levelData.groundY - 210 : this.levelData.groundY;
 
     const boss = this.physics.add.sprite(spawnX, spawnY, b.key);
     boss.setOrigin(0.5, 1);
@@ -1176,16 +1715,20 @@ export class GameScene extends Phaser.Scene {
     const bw = boss.width * 0.52;
     const bh = boss.height * 0.84;
     boss.body.setSize(bw, bh);
-    boss.body.setOffset((boss.width - bw) / 2, boss.height - bh - 3);
+    // Exact bottom flush on groundY (0px floating gap)
+    boss.body.setOffset((boss.width - bw) / 2, boss.height - bh);
 
     if (b.type === "maw") {
       boss.body.setAllowGravity(false);
     }
 
+    this.bossShadow = this.add.image(spawnX, this.levelData.groundY + 2, "fx_shadow")
+      .setDepth(4).setScale(b.type === "leviathan" ? 1.5 : 1.15, 0.95).setAlpha(0.72);
+
     this.physics.add.collider(boss, this.groundGroup);
     this.physics.add.overlap(this.player, boss, () => {
-      if (!boss.active) return;
-      this.damagePlayer(22, this.player.x < boss.x ? -1 : 1);
+      if (!boss.active || this.grabState) return;
+      this.damagePlayer(20, this.player.x < boss.x ? -1 : 1);
     });
     // Phaser passes the lone sprite first when a group overlaps a sprite, so the
     // boss arrives as the first argument here. Resolve the bolt explicitly;
@@ -1196,8 +1739,8 @@ export class GameScene extends Phaser.Scene {
       const hitSet = bolt.getData("hitSet");
       if (hitSet && hitSet.has(boss)) return;
       if (hitSet) hitSet.add(boss);
-      this.damageBoss(42, bolt.body.velocity.x >= 0 ? 1 : -1);
-      this.burstParticles(bolt.x, bolt.y, 0x6ee7ff, 12);
+      this.damageBoss(getBoltDamage(this.weaponId, this.weaponTier, 42), bolt.body.velocity.x >= 0 ? 1 : -1, 0.7);
+      this.burstParticles(bolt.x, bolt.y, getWeapon(this.weaponId).boltTint, 12);
       bolt.destroy();
     });
 
@@ -1205,12 +1748,18 @@ export class GameScene extends Phaser.Scene {
       ...b,
       maxHp: b.hp,
       phase: 1,
-      actionTimer: 1.4,
+      actionTimer: 1.35,
+      recoverTimer: 0,
       hitFlash: 0,
       enraged: false,
       windup: 0,
       pending: null,
       telegraph: null,
+      facing: -1,
+      turnEase: 1.0,
+      hoverSweep: 0,
+      mawDive: null,
+      burrowTimer: 0,
     });
 
     this.bossEntity = boss;
@@ -1239,43 +1788,109 @@ export class GameScene extends Phaser.Scene {
       st.phase = 2;
       sfx.bossRoar();
       this.cameras.main.shake(260, 0.01);
-      this.burstParticles(boss.x, boss.y - 100, 0xff1a35, 24);
-      this.showToast(`${st.name} ENRAGES!`);
+      this.burstParticles(boss.x, boss.y - 100, 0xff1a35, 28);
+      this.showToast(st.name + " ENRAGES — PHASE II!");
     }
 
     const px = this.player.x;
     const py = this.player.y;
     const dir = px < boss.x ? -1 : 1;
-    boss.setFlipX(dir < 0);
+    if (dir !== st.facing && st.windup <= 0 && !st.mawDive) {
+      st.facing = dir;
+      st.turnEase = 0.62;
+      boss.setFlipX(dir < 0);
+    }
+    st.turnEase = Phaser.Math.Linear(st.turnEase, 1.0, Math.min(1, dt * 14));
 
     const minX = this.levelData.arenaStart + 70;
     const maxX = this.levelData.length - 110;
     if (boss.x < minX) { boss.x = minX; if (boss.body.velocity.x < 0) boss.body.setVelocityX(0); }
     if (boss.x > maxX) { boss.x = maxX; if (boss.body.velocity.x > 0) boss.body.setVelocityX(0); }
     if (boss.y > this.levelData.groundY + 40) {
-      boss.setPosition(Phaser.Math.Clamp(boss.x, minX, maxX), this.levelData.groundY - 8);
+      boss.setPosition(Phaser.Math.Clamp(boss.x, minX, maxX), this.levelData.groundY);
       boss.body.setVelocity(0, 0);
     }
 
-    if (st.type === "maw") {
-      const hoverX = Phaser.Math.Clamp(px + Math.sin(this.elapsed * 1.4) * 260, minX, maxX);
-      const hoverY = this.levelData.groundY - 220 + Math.sin(this.elapsed * 2.5) * 65;
-      boss.body.setVelocity((hoverX - boss.x) * 1.7, (hoverY - boss.y) * 2.0);
-    } else {
-      const dist = Math.abs(px - boss.x);
-      if (dist > 170) {
-        boss.body.setVelocityX(Phaser.Math.Linear(boss.body.velocity.x, dir * st.speed * (st.enraged ? 1.25 : 0.9), 0.08));
-      } else {
-        boss.body.setVelocityX(boss.body.velocity.x * 0.9);
+    if (st.mawDive) {
+      const md = st.mawDive;
+      md.t += dt * (st.enraged ? 1.55 : 1.3);
+      const p = Math.min(1, md.t);
+      const arch = Math.sin(p * Math.PI);
+      const nx = Phaser.Math.Linear(md.sx, md.tx, p);
+      const ny = Phaser.Math.Linear(md.sy, this.levelData.groundY - 220, p) + arch * (this.levelData.groundY - 36 - md.sy);
+      boss.body.setVelocity((nx - boss.x) * 6.5, (ny - boss.y) * 6.5);
+      boss.setRotation(dir * (0.24 - p * 0.48));
+      if (!md.bit && p >= 0.46 && p <= 0.6) {
+        md.bit = true;
+        this.triggerBiteFx(boss.x, boss.y - 45, dir, 1.45);
+        if (Phaser.Math.Distance.Between(boss.x, boss.y - 45, px, py - 60) < 120) {
+          this.damagePlayer(22, dir);
+        }
       }
+      if (p >= 1) {
+        st.mawDive = null;
+        boss.setRotation(0);
+        st.recoverTimer = st.enraged ? 0.45 : 0.7;
+      }
+      return;
     }
 
-    const pulse = Math.sin(this.elapsed * (st.enraged ? 9 : 5)) * 0.025;
-    boss.setScale(st.scale + pulse, st.scale - pulse);
+    if (st.hoverSweep > 0) {
+      st.hoverSweep -= dt;
+      const hoverY = this.levelData.groundY - 92 + Math.sin(this.elapsed * 5) * 14;
+      boss.body.setAllowGravity(false);
+      boss.body.setVelocity(st.sweepDir * (st.enraged ? 340 : 270), (hoverY - boss.y) * 4);
+      boss.setRotation(st.sweepDir * 0.08);
+      if (st.hoverSweep <= 0) {
+        boss.body.setAllowGravity(true);
+        boss.setRotation(0);
+        st.recoverTimer = 0.65;
+      }
+    } else if (st.burrowTimer > 0) {
+      st.burrowTimer -= dt;
+      boss.setAlpha(0.45);
+      boss.body.setVelocityX(Phaser.Math.Linear(boss.body.velocity.x, dir * 360, 0.2));
+      this.spawnDust(boss.x, this.levelData.groundY - 4, 2, 55);
+      if (st.burrowTimer <= 0) {
+        boss.setAlpha(1);
+        boss.body.setVelocity(0, -490);
+        this.cameras.main.shake(200, 0.008);
+        this.burstParticles(boss.x, this.levelData.groundY - 12, 0xff3b5c, 18);
+        this.time.delayedCall(540, () => {
+          if (!boss.active) return;
+          this.cameras.main.shake(220, 0.009);
+          this.fireEnemyOrb(boss.x, this.levelData.groundY - 40, boss.x - 420, this.levelData.groundY - 40, 390, 20, "fx_boss_wave");
+          this.fireEnemyOrb(boss.x, this.levelData.groundY - 40, boss.x + 420, this.levelData.groundY - 40, 390, 20, "fx_boss_wave");
+        });
+        st.recoverTimer = 0.75;
+      }
+    } else if (st.recoverTimer > 0) {
+      st.recoverTimer -= dt;
+      boss.body.setVelocityX(boss.body.velocity.x * 0.86);
+      if (st.type === "maw") {
+        const hoverY = this.levelData.groundY - 210 + Math.sin(this.elapsed * 2.5) * 35;
+        boss.body.setVelocityY((hoverY - boss.y) * 2.0);
+      }
+    } else if (st.type === "maw") {
+      const center = (minX + maxX) * 0.5;
+      const hoverX = Phaser.Math.Clamp(center + Math.sin(this.elapsed * 1.15) * ((maxX - minX) * 0.36), minX, maxX);
+      const hoverY = this.levelData.groundY - 225 + Math.sin(this.elapsed * 2.3) * 68;
+      boss.body.setVelocity((hoverX - boss.x) * 2.0, (hoverY - boss.y) * 2.2);
+      boss.setRotation(Phaser.Math.Clamp(boss.body.velocity.x / 720, -0.22, 0.22));
+    } else {
+      const dist = Math.abs(px - boss.x);
+      const desired = dist > 165 ? dir * st.speed * (st.enraged ? 1.25 : 0.94) : 0;
+      boss.body.setVelocityX(Phaser.Math.Linear(boss.body.velocity.x, desired, 0.09));
+      boss.setRotation(Math.abs(boss.body.velocity.x) > 40 ? dir * 0.04 : 0);
+    }
+
+    const pulse = Math.sin(this.elapsed * (st.enraged ? 9 : 5)) * 0.028;
+    boss.setScale((st.scale + pulse) * st.turnEase, st.scale - pulse);
 
     if (st.windup > 0) {
       st.windup -= dt;
-      boss.setTint(0xffe08a);
+      boss.setTint(st.pending === "grab" ? 0xff6688 : 0xffe08a);
+      if (st.telegraph?.active) st.telegraph.setPosition(boss.x, boss.y - boss.displayHeight * 0.72);
       if (st.windup > 0) return;
       boss.clearTint();
       if (st.telegraph) { st.telegraph.destroy(); st.telegraph = null; }
@@ -1285,123 +1900,255 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
+    if (st.recoverTimer > 0 || st.hoverSweep > 0 || st.burrowTimer > 0) return;
+
     st.actionTimer -= dt;
     if (st.actionTimer > 0) return;
 
-    const rate = st.enraged ? 0.72 : 1.0;
     const roll = Math.random();
     let pending = "default";
-    if (st.type === "leviathan") pending = roll < 0.5 ? "charge" : "leap";
-    else if (st.type === "maw") pending = "burst";
-    else if (st.type === "general") pending = roll < 0.45 ? "slash" : "lunge";
-    else if (st.type === "princess") pending = roll < 0.48 ? "blink" : "fan";
-    else if (st.type === "queen") pending = roll < 0.5 ? "rain" : "fan";
-    else if (st.type === "king") pending = roll < 0.34 ? "cleave" : roll < 0.68 ? "meteors" : "nova";
+    if (st.type === "leviathan") pending = roll < 0.48 ? "bite" : (roll < 0.78 ? "leap" : "burrow");
+    else if (st.type === "maw") pending = roll < 0.52 ? "dive" : "burst";
+    else if (st.type === "general") pending = roll < 0.36 ? "combo" : (roll < 0.7 ? "dash" : "grab");
+    else if (st.type === "princess") pending = roll < 0.55 ? "blink" : "fan";
+    else if (st.type === "queen") pending = roll < 0.42 ? "sweep" : (roll < 0.72 ? "summon" : "fan");
+    else if (st.type === "king") pending = roll < 0.34 ? "cleave" : (roll < 0.68 ? "slam" : "grab");
 
     st.pending = pending;
     st.windup = st.enraged ? 0.38 : 0.52;
     st.actionTimer = 99;
-    const mark = this.add.circle(boss.x, boss.y - boss.displayHeight * 0.72, 16, 0xff3355, 0.85).setDepth(14);
+    const markColor = pending === "grab" ? 0xff2266 : 0xff3355;
+    const mark = this.add.circle(boss.x, boss.y - boss.displayHeight * 0.72, 18, markColor, 0.85).setDepth(14);
     st.telegraph = mark;
-    this.tweens.add({ targets: mark, scale: 1.8, alpha: 0.15, duration: st.windup * 1000, yoyo: true });
-    return;
+    this.tweens.add({ targets: mark, scale: 1.85, alpha: 0.18, duration: st.windup * 1000, yoyo: true });
   }
 
   executeBossAttack(boss, st, pending, px, py, dir, minX, maxX) {
     if (!boss.active) return;
-    const rate = st.enraged ? 0.72 : 1.0;
-    const roll = 0;
-    void roll;
+    const rate = st.enraged ? 0.74 : 1.0;
 
     if (st.type === "leviathan") {
-      if (pending === "charge") {
-        boss.body.setVelocityX(dir * 460);
-        st.actionTimer = 1.5 * rate;
-      } else {
-        boss.body.setVelocity(dir * 260, -580);
-        this.time.delayedCall(620, () => {
+      if (pending === "bite") {
+        boss.body.setVelocity(dir * 520, -130);
+        this.time.delayedCall(190, () => {
           if (!boss.active) return;
-          this.cameras.main.shake(180, 0.006);
-          this.fireEnemyOrb(boss.x, this.levelData.groundY - 40, boss.x - 400, this.levelData.groundY - 40, 380, 20, "fx_boss_wave");
-          this.fireEnemyOrb(boss.x, this.levelData.groundY - 40, boss.x + 400, this.levelData.groundY - 40, 380, 20, "fx_boss_wave");
+          this.triggerBiteFx(boss.x, boss.y - 68, dir, 1.55);
+          if (Math.abs(this.player.x - boss.x) < 130 && Math.abs(this.player.y - boss.y) < 90) {
+            this.damagePlayer(24, dir);
+          }
         });
-        st.actionTimer = 2.1 * rate;
-      }
-    } else if (st.type === "maw") {
-      for (let i = -2; i <= 2; i++) {
-        const a = Phaser.Math.Angle.Between(boss.x, boss.y - 60, px, py - 50) + i * 0.24;
-        this.fireEnemyOrb(boss.x, boss.y - 60, boss.x + Math.cos(a) * 200, boss.y - 60 + Math.sin(a) * 200, 340, 18);
-      }
-      st.actionTimer = 1.9 * rate;
-    } else if (st.type === "general") {
-      if (pending === "slash") {
-        for (let i = 0; i < 3; i++) {
-          this.time.delayedCall(i * 150, () => {
-            if (!boss.active) return;
-            this.fireEnemyOrb(boss.x + dir * 40, boss.y - 95, px, py - 55, 440, 22, "fx_boss_wave");
-          });
-        }
+        st.recoverTimer = 0.6 * rate;
+        st.actionTimer = 1.45 * rate;
+      } else if (pending === "burrow") {
+        st.burrowTimer = st.enraged ? 0.75 : 0.95;
         st.actionTimer = 2.0 * rate;
       } else {
-        boss.body.setVelocity(dir * 520, -240);
-        st.actionTimer = 1.6 * rate;
+        boss.body.setVelocity(dir * 270, -590);
+        this.time.delayedCall(620, () => {
+          if (!boss.active) return;
+          this.cameras.main.shake(200, 0.007);
+          this.fireEnemyOrb(boss.x, this.levelData.groundY - 40, boss.x - 400, this.levelData.groundY - 40, 385, 20, "fx_boss_wave");
+          this.fireEnemyOrb(boss.x, this.levelData.groundY - 40, boss.x + 400, this.levelData.groundY - 40, 385, 20, "fx_boss_wave");
+        });
+        st.recoverTimer = 0.7 * rate;
+        st.actionTimer = 2.0 * rate;
+      }
+    } else if (st.type === "maw") {
+      if (pending === "dive") {
+        st.mawDive = { sx: boss.x, sy: boss.y, tx: Phaser.Math.Clamp(px + dir * 130, minX, maxX), t: 0, bit: false };
+        st.actionTimer = 1.85 * rate;
+      } else {
+        const half = st.enraged ? 3 : 2;
+        for (let i = -half; i <= half; i++) {
+          const a = Phaser.Math.Angle.Between(boss.x, boss.y - 60, px, py - 50) + i * 0.22;
+          this.fireEnemyOrb(boss.x, boss.y - 60, boss.x + Math.cos(a) * 200, boss.y - 60 + Math.sin(a) * 200, 345, 18);
+        }
+        st.recoverTimer = 0.55 * rate;
+        st.actionTimer = 1.85 * rate;
+      }
+    } else if (st.type === "general") {
+      if (pending === "combo") {
+        const hits = st.enraged ? 3 : 2;
+        for (let i = 0; i < hits; i++) {
+          this.time.delayedCall(i * 210, () => {
+            if (!boss.active) return;
+            const d = this.player.x < boss.x ? -1 : 1;
+            boss.body.setVelocityX(d * 340);
+            const arc = this.add.image(boss.x + d * 68, boss.y - 108, "fx_slash_greatblade")
+              .setFlipX(d < 0).setDepth(13).setBlendMode("ADD").setScale(0.9 + i * 0.14);
+            this.tweens.add({ targets: arc, x: arc.x + d * 32, alpha: 0, duration: 170, onComplete: () => arc.destroy() });
+            if (Math.abs(this.player.x - boss.x) < 135 && Math.abs(this.player.y - boss.y) < 110) {
+              this.damagePlayer(18, d);
+            }
+            if (i === hits - 1) {
+              this.fireEnemyOrb(boss.x + d * 45, boss.y - 98, this.player.x, this.player.y - 55, 445, 22, "fx_boss_wave");
+            }
+          });
+        }
+        st.recoverTimer = 0.72 * rate;
+        st.actionTimer = 1.95 * rate;
+      } else if (pending === "dash") {
+        boss.body.setVelocity(dir * 580, -140);
+        for (let i = 0; i < 3; i++) {
+          this.time.delayedCall(i * 65, () => {
+            if (!boss.active) return;
+            const ghost = this.add.image(boss.x, boss.y, boss.texture.key).setOrigin(0.5, 1)
+              .setScale(boss.scaleX, boss.scaleY).setFlipX(boss.flipX).setTint(0xff2244).setAlpha(0.45).setDepth(8);
+            this.tweens.add({ targets: ghost, alpha: 0, duration: 220, onComplete: () => ghost.destroy() });
+          });
+        }
+        st.recoverTimer = 0.55 * rate;
+        st.actionTimer = 1.55 * rate;
+      } else {
+        boss.body.setVelocityX(dir * 460);
+        this.time.delayedCall(180, () => {
+          if (!boss.active) return;
+          if (Math.abs(this.player.x - boss.x) < 118 && Math.abs(this.player.y - boss.y) < 95) {
+            this.startPlayerGrab(boss, {
+              duration: 1.25,
+              dotDmg: 6,
+              needed: 3,
+              onExpireThrow: () => {
+                const throwDir = boss.x < (minX + maxX) / 2 ? 1 : -1;
+                this.damagePlayer(18, throwDir, true);
+                this.player.body.setVelocity(throwDir * 440, -340);
+                this.cameras.main.shake(220, 0.01);
+              },
+            });
+          }
+        });
+        st.recoverTimer = 0.8 * rate;
+        st.actionTimer = 2.0 * rate;
       }
     } else if (st.type === "princess") {
       if (pending === "blink") {
         this.burstParticles(boss.x, boss.y - 90, 0xff2a55, 16);
-        let nx = Phaser.Math.Clamp(px + (Math.random() < 0.5 ? 280 : -280), minX, maxX);
-        if (Math.abs(nx - px) < 160) nx = Phaser.Math.Clamp(px + (nx >= px ? 220 : -220), minX, maxX);
-        boss.setPosition(nx, this.levelData.groundY - 8);
-        boss.body.setVelocity(0, 0);
-        this.burstParticles(boss.x, boss.y - 90, 0xff2a55, 16);
-        this.fireEnemyOrb(boss.x, boss.y - 100, px, py - 60, 420, 20);
-        st.actionTimer = 1.5 * rate;
+        let nx = Phaser.Math.Clamp(px + (Math.random() < 0.5 ? 210 : -210), minX, maxX);
+        if (Math.abs(nx - px) < 130) nx = Phaser.Math.Clamp(px + (nx >= px ? 190 : -190), minX, maxX);
+        const reticle = this.add.circle(nx, this.levelData.groundY - 90, 24, 0xff2a55, 0.45).setDepth(13);
+        boss.setAlpha(0.38);
+        this.tweens.add({ targets: reticle, scale: 0.4, alpha: 0.9, duration: 220, onComplete: () => reticle.destroy() });
+        this.time.delayedCall(220, () => {
+          if (!boss.active) return;
+          boss.setPosition(nx, this.levelData.groundY);
+          boss.setAlpha(1);
+          boss.body.setVelocity(0, 0);
+          const d = this.player.x < boss.x ? -1 : 1;
+          boss.setFlipX(d < 0);
+          this.burstParticles(boss.x, boss.y - 90, 0xff2a55, 16);
+          const slash = this.add.image(boss.x + d * 64, boss.y - 102, "fx_slash_daggers")
+            .setFlipX(d < 0).setDepth(13).setBlendMode("ADD").setScale(1.35);
+          this.tweens.add({ targets: slash, x: slash.x + d * 36, alpha: 0, duration: 180, onComplete: () => slash.destroy() });
+          this.fireEnemyOrb(boss.x, boss.y - 100, this.player.x, this.player.y - 60, 425, 20);
+        });
+        st.recoverTimer = 0.6 * rate;
+        st.actionTimer = 1.6 * rate;
       } else {
-        for (let i = -1.5; i <= 1.5; i += 1) {
+        boss.body.setVelocityX(-dir * 210);
+        const spread = st.enraged ? 2.0 : 1.5;
+        for (let i = -spread; i <= spread; i += 1) {
           const a = Phaser.Math.Angle.Between(boss.x, boss.y - 90, px, py - 50) + i * 0.18;
-          this.fireEnemyOrb(boss.x, boss.y - 90, boss.x + Math.cos(a) * 200, boss.y - 90 + Math.sin(a) * 200, 390, 18);
+          this.fireEnemyOrb(boss.x, boss.y - 90, boss.x + Math.cos(a) * 200, boss.y - 90 + Math.sin(a) * 200, 395, 18);
         }
-        st.actionTimer = 1.8 * rate;
+        st.recoverTimer = 0.55 * rate;
+        st.actionTimer = 1.75 * rate;
       }
     } else if (st.type === "queen") {
-      if (pending === "rain") {
-        for (let i = 0; i < 5; i++) {
-          const rx = Phaser.Math.Clamp(px - 220 + i * 110, minX, maxX);
-          this.time.delayedCall(i * 110, () => {
+      if (pending === "sweep") {
+        st.hoverSweep = st.enraged ? 1.55 : 1.3;
+        st.sweepDir = boss.x > (minX + maxX) / 2 ? -1 : 1;
+        for (let i = 0; i < 4; i++) {
+          this.time.delayedCall(260 + i * 260, () => {
             if (!boss.active) return;
-            this.fireEnemyOrb(rx, 40, rx, this.levelData.groundY, 420, 20);
+            this.fireEnemyOrb(boss.x, boss.y - 90, boss.x, this.levelData.groundY, 410, 20);
           });
         }
+        st.actionTimer = 2.0 * rate;
+      } else if (pending === "summon") {
+        this.bossSummons = this.bossSummons.filter((m) => m && m.active);
+        const toSpawn = Math.min(st.enraged ? 2 : 1, 2 - this.bossSummons.length);
+        for (let i = 0; i < toSpawn; i++) {
+          const sx = Phaser.Math.Clamp(boss.x + (i === 0 ? -120 : 120), minX + 40, maxX - 40);
+          const m = this.enemyGroup.create(sx, this.levelData.groundY - 150, "creature_2", 0);
+          m.setOrigin(0.5, 1).setScale(0.75).setDepth(8).setCollideWorldBounds(true);
+          m.body.setAllowGravity(false);
+          m.body.setSize(64 / 0.75, 76 / 0.75);
+          m.body.setOffset((m.width - 64 / 0.75) / 2, m.height - 76 / 0.75);
+          m.setData("ai", {
+            key: "creature_2", animated: false, hp: 44, maxHp: 44, speed: 155, dmg: 14, score: 80,
+            ranged: true, flyer: true, baseScale: 0.75, minX, maxX, homeY: this.levelData.groundY - 165,
+            surface: "air", stun: 0, turnCd: 0, dir: -1, shootCd: 1.6, hitFlash: 0, bobPhase: Math.random() * 6,
+            state: "patrol", stateTimer: 0, attackKind: null, attackCd: 1.4, grabCd: 9, alertMark: null,
+            biteDone: false, diveStartX: sx, diveStartY: this.levelData.groundY - 150, diveTargetX: sx, diveTargetY: this.levelData.groundY - 60, diveProgress: 0, squash: 0, shadow: null,
+          });
+          this.burstParticles(sx, this.levelData.groundY - 150, 0xff2a55, 14);
+          this.bossSummons.push(m);
+        }
+        st.recoverTimer = 0.7 * rate;
         st.actionTimer = 2.1 * rate;
       } else {
         for (let i = -2; i <= 2; i++) {
           const a = Phaser.Math.Angle.Between(boss.x, boss.y - 120, px, py - 60) + i * 0.2;
-          this.fireEnemyOrb(boss.x, boss.y - 120, boss.x + Math.cos(a) * 200, boss.y - 120 + Math.sin(a) * 200, 410, 20, "fx_boss_wave");
+          this.fireEnemyOrb(boss.x, boss.y - 120, boss.x + Math.cos(a) * 200, boss.y - 120 + Math.sin(a) * 200, 415, 20, "fx_boss_wave");
         }
-        st.actionTimer = 1.9 * rate;
+        st.recoverTimer = 0.55 * rate;
+        st.actionTimer = 1.85 * rate;
       }
     } else if (st.type === "king") {
       if (pending === "cleave") {
-        boss.body.setVelocity(dir * 540, -180);
-        this.fireEnemyOrb(boss.x, boss.y - 110, px, py - 60, 480, 24, "fx_boss_wave");
-        st.actionTimer = 1.5 * rate;
-      } else if (pending === "meteors") {
-        const count = st.enraged ? 7 : 5;
-        for (let i = 0; i < count; i++) {
-          const rx = minX + ((maxX - minX) * (i + 0.5)) / count;
-          this.time.delayedCall(i * 100, () => {
+        const swings = st.enraged ? 2 : 1;
+        for (let i = 0; i < swings; i++) {
+          this.time.delayedCall(i * 260, () => {
             if (!boss.active) return;
-            this.fireEnemyOrb(rx, 20, rx + (Math.random() - 0.5) * 80, this.levelData.groundY, 450, 22);
+            const d = this.player.x < boss.x ? -1 : 1;
+            boss.body.setVelocity(d * 520, -140);
+            const arc = this.add.image(boss.x + d * 82, boss.y - 120, "fx_slash_greatblade")
+              .setFlipX(d < 0).setDepth(13).setBlendMode("ADD").setScale(1.35);
+            this.tweens.add({ targets: arc, x: arc.x + d * 40, alpha: 0, duration: 200, onComplete: () => arc.destroy() });
+            this.fireEnemyOrb(boss.x, boss.y - 110, this.player.x, this.player.y - 60, 485, 24, "fx_boss_wave");
           });
         }
-        st.actionTimer = 2.0 * rate;
+        st.recoverTimer = 0.7 * rate;
+        st.actionTimer = 1.65 * rate;
+      } else if (pending === "slam") {
+        boss.body.setVelocity(dir * 220, -560);
+        this.time.delayedCall(580, () => {
+          if (!boss.active) return;
+          this.cameras.main.shake(280, 0.012);
+          this.burstParticles(boss.x, this.levelData.groundY - 12, 0xff2238, 22);
+          this.fireEnemyOrb(boss.x, this.levelData.groundY - 40, boss.x - 420, this.levelData.groundY - 40, 410, 22, "fx_boss_wave");
+          this.fireEnemyOrb(boss.x, this.levelData.groundY - 40, boss.x + 420, this.levelData.groundY - 40, 410, 22, "fx_boss_wave");
+          const count = st.enraged ? 6 : 4;
+          for (let i = 0; i < count; i++) {
+            const rx = minX + ((maxX - minX) * (i + 0.5)) / count;
+            this.time.delayedCall(i * 95, () => {
+              if (!boss.active) return;
+              this.fireEnemyOrb(rx, 24, rx + (Math.random() - 0.5) * 70, this.levelData.groundY, 445, 20);
+            });
+          }
+        });
+        st.recoverTimer = 0.85 * rate;
+        st.actionTimer = 2.1 * rate;
       } else {
-        const rays = st.enraged ? 10 : 6;
-        for (let i = 0; i < rays; i++) {
-          const a = (Math.PI * 2 * i) / rays;
-          this.fireEnemyOrb(boss.x, boss.y - 120, boss.x + Math.cos(a) * 200, boss.y - 120 + Math.sin(a) * 200, 390, 22);
-        }
-        st.actionTimer = 1.9 * rate;
+        boss.body.setVelocityX(dir * 490);
+        this.time.delayedCall(190, () => {
+          if (!boss.active) return;
+          if (Math.abs(this.player.x - boss.x) < 126 && Math.abs(this.player.y - boss.y) < 105) {
+            this.startPlayerGrab(boss, {
+              duration: 1.35,
+              dotDmg: 7,
+              needed: 4,
+              onExpireThrow: () => {
+                const throwDir = boss.x < (minX + maxX) / 2 ? 1 : -1;
+                this.damagePlayer(22, throwDir, true);
+                this.player.body.setVelocity(throwDir * 460, -350);
+                this.cameras.main.shake(260, 0.012);
+              },
+            });
+          }
+        });
+        st.recoverTimer = 0.85 * rate;
+        st.actionTimer = 2.05 * rate;
       }
     }
   }
@@ -1444,52 +2191,221 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  damageEnemy(enemy, amount, pushDir) {
+  spawnEnemyDrop(x, y, kind, weaponId = null) {
+    let tex = "fx_health";
+    if (kind === "energy") tex = "fx_energy";
+    else if (kind === "life") tex = "fx_life";
+    else if (kind === "upgrade") tex = "fx_weapon_upgrade";
+    else if (kind === "weapon") tex = getWeapon(weaponId || "greatblade").iconKey;
+
+    const drop = this.pickupGroup.create(x, y - 22, tex);
+    drop.setDepth(6);
+    drop.setBounce(0.36);
+    drop.setDragX(220);
+    drop.setCollideWorldBounds(true);
+    drop.body.setVelocity(Phaser.Math.Between(-85, 85), Phaser.Math.Between(-320, -255));
+    drop.setData("kind", kind);
+    if (weaponId) drop.setData("weaponId", weaponId);
+    drop.setData("born", this.elapsed);
+    drop.setData("ttl", 12.0);
+    return drop;
+  }
+
+  rollEnemyDrops(enemy, ai) {
+    const isElite = ai.key === "grunt_3" || ai.key === "grunt_4" || ai.key === "creature_3";
+    if (Math.random() < (isElite ? 0.045 : 0.025)) {
+      this.spawnEnemyDrop(enemy.x, enemy.y, "life");
+    }
+    if (Math.random() < 0.045) {
+      if (Math.random() < 0.5) {
+        const pool = WEAPON_IDS.filter((id) => id !== "blade");
+        const pick = pool[Math.floor(Math.random() * pool.length)];
+        this.spawnEnemyDrop(enemy.x, enemy.y, "weapon", pick);
+      } else {
+        this.spawnEnemyDrop(enemy.x, enemy.y, "upgrade");
+      }
+    }
+    const hpRatio = this.playerStats.hp / Math.max(1, this.playerStats.maxHp);
+    const spLow = this.playerStats.energy < 32;
+    const healthRate = hpRatio <= 0.45 ? 0.46 : 0.32;
+    const energyRate = spLow ? 0.32 : 0.24;
+    const r = Math.random();
+    if (r < healthRate) {
+      this.spawnEnemyDrop(enemy.x, enemy.y, "health");
+    } else if (r < healthRate + energyRate) {
+      this.spawnEnemyDrop(enemy.x, enemy.y, "energy");
+    }
+  }
+
+  grantWeaponReward(reward, fxX, fxY) {
+    sfx.weaponPickup();
+    if (reward === "upgrade") {
+      if (this.weaponTier < MAX_WEAPON_TIER) {
+        this.weaponTier += 1;
+        this.showToast("WEAPON FORGED: " + formatWeaponLabel(this.weaponId, this.weaponTier) + "!");
+      } else {
+        this.score += 400;
+        this.showToast("MAX WEAPON TIER • +400 SCORE");
+      }
+      this.burstParticles(fxX, fxY, 0xffd700, 22);
+    } else {
+      const targetId = getWeapon(reward).id;
+      if (targetId === this.weaponId) {
+        if (this.weaponTier < MAX_WEAPON_TIER) {
+          this.weaponTier += 1;
+          this.showToast("UPGRADED: " + formatWeaponLabel(this.weaponId, this.weaponTier) + "!");
+        } else {
+          this.score += 400;
+          this.showToast(formatWeaponLabel(this.weaponId, this.weaponTier) + " • +400 SCORE");
+        }
+      } else {
+        this.weaponId = targetId;
+        this.showToast("EQUIPPED: " + formatWeaponLabel(this.weaponId, this.weaponTier) + "!");
+      }
+      this.burstParticles(fxX, fxY, getWeapon(this.weaponId).color, 22);
+    }
+    saveRunState({ lives: this.lives, weaponId: this.weaponId, weaponTier: this.weaponTier });
+  }
+
+  updateDrops(dt) {
+    void dt;
+    for (const item of [...this.pickupGroup.getChildren()]) {
+      if (!item.active) continue;
+      const born = item.getData("born") ?? this.elapsed;
+      const ttl = item.getData("ttl") ?? 12.0;
+      const age = this.elapsed - born;
+      if (age >= ttl || item.y > 900) {
+        item.destroy();
+        continue;
+      }
+      if (age >= ttl - 3.0) {
+        item.setAlpha(Math.sin(this.elapsed * 24) > 0 ? 1 : 0.2);
+      }
+    }
+  }
+
+  surfaceTopAt(x, feetY) {
+    let best = null;
+    for (const seg of this.levelData.groundSegments) {
+      const top = seg.top ?? this.levelData.groundY;
+      if (x >= seg.x - 4 && x <= seg.x + seg.w + 4 && top >= feetY - 12) {
+        if (best === null || top < best) best = top;
+      }
+    }
+    for (const p of this.levelData.platforms) {
+      const top = p.top ?? (p.y - 13);
+      if (x >= p.x - 4 && x <= p.x + p.w + 4 && top >= feetY - 12) {
+        if (best === null || top < best) best = top;
+      }
+    }
+    for (const mp of this.movingPlatforms) {
+      const half = mp.displayWidth / 2;
+      const top = mp.body.top;
+      if (x >= mp.x - half && x <= mp.x + half && top >= feetY - 14) {
+        if (best === null || top < best) best = top;
+      }
+    }
+    return best;
+  }
+
+  updateShadows() {
+    if (this.playerShadow?.active && this.player?.active) {
+      const surf = this.surfaceTopAt(this.player.x, this.player.body.bottom);
+      if (surf === null) {
+        this.playerShadow.setVisible(false);
+      } else {
+        const lift = Math.max(0, surf - this.player.body.bottom);
+        const factor = Phaser.Math.Clamp(1 - lift / 260, 0.25, 1);
+        this.playerShadow.setVisible(true).setPosition(this.player.x, surf + 1)
+          .setScale(0.68 * factor, 0.72 * factor).setAlpha(0.75 * factor);
+      }
+    }
+    for (const enemy of this.enemyGroup.getChildren()) {
+      const ai = enemy.getData("ai");
+      if (!ai?.shadow) continue;
+      if (!enemy.active) { ai.shadow.destroy(); ai.shadow = null; continue; }
+      const surf = this.surfaceTopAt(enemy.x, enemy.body.bottom);
+      if (surf === null) ai.shadow.setVisible(false);
+      else {
+        const lift = Math.max(0, surf - enemy.body.bottom);
+        const factor = Phaser.Math.Clamp(1 - lift / 240, 0.25, 1);
+        ai.shadow.setVisible(true).setPosition(enemy.x, surf + 1)
+          .setScale(0.62 * factor, 0.65 * factor).setAlpha(0.65 * factor);
+      }
+    }
+    if (this.bossShadow?.active) {
+      if (this.bossEntity?.active) {
+        const b = this.bossEntity;
+        const surf = this.levelData.groundY;
+        const lift = Math.max(0, surf - b.body.bottom);
+        const factor = Phaser.Math.Clamp(1 - lift / 360, 0.35, 1);
+        const base = b.getData("boss")?.type === "leviathan" ? 1.5 : 1.15;
+        this.bossShadow.setVisible(true).setPosition(b.x, surf + 2)
+          .setScale(base * factor, 0.95 * factor).setAlpha(0.72 * factor);
+      } else {
+        this.bossShadow.setVisible(false);
+      }
+    }
+  }
+
+  damageEnemy(enemy, amount, pushDir, knockMult = 1.0) {
     const ai = enemy.getData("ai");
     if (!ai) return;
     ai.hp -= amount;
     ai.hitFlash = 0.14;
-    ai.stun = 0.22;
-    enemy.setTint(0xff5566);
-    enemy.body.setVelocityX(pushDir * 210);
-    if (!ai.flyer) enemy.body.setVelocityY(-160);
+    ai.stun = 0.24;
+    enemy.setTint(0xffffff);
+    enemy.body.setVelocityX(pushDir * 220 * knockMult);
+    if (!ai.flyer) enemy.body.setVelocityY(-155);
     sfx.hit();
 
     if (ai.hp <= 0) {
+      if (this.grabState && this.grabState.holder === enemy) {
+        this.releasePlayerGrab(false);
+      }
       this.score += ai.score;
       sfx.enemyDie();
       this.burstParticles(enemy.x, enemy.y - 54, 0xff2238, 16);
-      if (Math.random() < 0.18) {
-        const kind = Math.random() < 0.5 ? "health" : "energy";
-        const drop = this.pickupGroup.create(enemy.x, enemy.y - 26, kind === "health" ? "fx_health" : "fx_energy");
-        drop.setDepth(5);
-        drop.setData("kind", kind);
-      }
+      this.rollEnemyDrops(enemy, ai);
+      if (ai.shadow?.active) ai.shadow.destroy();
+      if (ai.alertMark?.active) ai.alertMark.destroy();
       enemy.destroy();
       this.emitHud();
     }
   }
 
-  damageBoss(amount, pushDir) {
+  damageBoss(amount, pushDir, knockMult = 1.0) {
     if (!this.bossEntity || !this.bossEntity.active) return;
     const st = this.bossEntity.getData("boss");
     st.hp = Math.max(0, st.hp - amount);
     st.hitFlash = 0.12;
     this.bossEntity.setTint(0xffffff);
-    this.bossEntity.body.setVelocityX(pushDir * 110);
+    this.bossEntity.body.setVelocityX(pushDir * 115 * knockMult);
     sfx.hit();
     this.emitHud();
 
     if (st.hp <= 0) {
+      if (this.grabState && this.grabState.holder === this.bossEntity) {
+        this.releasePlayerGrab(false);
+      }
       this.score += 1500 + this.levelId * 120;
       sfx.bossDefeat();
       this.cameras.main.shake(480, 0.014);
       this.burstParticles(this.bossEntity.x, this.bossEntity.y - 110, 0xff2238, 36);
       this.burstParticles(this.bossEntity.x, this.bossEntity.y - 110, 0x6ee7ff, 22);
       if (st.telegraph) { st.telegraph.destroy(); st.telegraph = null; }
+      for (const m of this.bossSummons) {
+        if (m?.active) {
+          const mai = m.getData("ai");
+          if (mai?.shadow?.active) mai.shadow.destroy();
+          m.destroy();
+        }
+      }
+      this.bossSummons = [];
       this.enemyShots.clear(true, true);
       this.bossEntity.destroy();
       this.bossEntity = null;
+      if (this.bossShadow?.active) this.bossShadow.setVisible(false);
       this.bossDefeated = true;
       this.unlockBossArenaCamera();
       if (this.bossIndicator) this.bossIndicator.setVisible(false);
@@ -1529,10 +2445,29 @@ export class GameScene extends Phaser.Scene {
     this.emitHud();
 
     if (st.hp <= 0) {
-      this.isGameOver = true;
-      this.player.body.setVelocity(0, 0);
-      this.physics.pause();
-      this.events.emit("game-over", { levelId: this.levelId, score: this.score });
+      if (this.grabState) this.releasePlayerGrab(false);
+      this.lives = Math.max(0, this.lives - 1);
+      if (this.lives > 0) {
+        saveRunState({ lives: this.lives, weaponId: this.weaponId, weaponTier: this.weaponTier });
+        st.hp = st.maxHp;
+        st.energy = Math.max(st.energy, 65);
+        st.invulnTimer = 2.0;
+        st.grabImmuneTimer = 3.0;
+        const rx = (this.bossTriggered && !this.bossDefeated) ? (this.levelData.arenaStart + 80) : this.respawnX;
+        const ry = (this.bossTriggered && !this.bossDefeated) ? (this.levelData.groundY - 40) : this.respawnY;
+        this.player.setPosition(rx, ry);
+        this.player.body.setVelocity(0, 0);
+        this.burstParticles(rx, ry - 48, 0x6ee7ff, 20);
+        this.showToast("LIFE LOST • " + this.lives + (this.lives === 1 ? " LIFE LEFT" : " LIVES LEFT"));
+        this.emitHud();
+      } else {
+        resetRunState();
+        this.isGameOver = true;
+        this.player.body.setVelocity(0, 0);
+        this.physics.pause();
+        this.emitHud();
+        this.events.emit("game-over", { levelId: this.levelId, score: this.score });
+      }
     }
   }
 
@@ -1540,6 +2475,7 @@ export class GameScene extends Phaser.Scene {
     this.isLevelComplete = true;
     this.score += 500 + this.levelId * 50;
     recordLevelClear(this.levelId, this.score);
+    saveRunState({ lives: this.lives, weaponId: this.weaponId, weaponTier: this.weaponTier });
     sfx.levelClear();
     this.physics.pause();
     this.events.emit("level-complete", {
@@ -1589,6 +2525,9 @@ export class GameScene extends Phaser.Scene {
       maxHp: st.maxHp,
       energy: st.energy,
       maxEnergy: st.maxEnergy,
+      lives: this.lives,
+      weaponId: this.weaponId,
+      weaponTier: this.weaponTier,
       score: this.score,
       levelId: this.levelId,
       levelTitle: this.levelData.title,

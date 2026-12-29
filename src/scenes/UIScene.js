@@ -1,4 +1,6 @@
 import { sfx } from "../audio.js";
+import { resetRunState } from "../storage.js";
+import { formatWeaponLabel, getWeapon } from "../weapons.js";
 import { music } from "../music.js";
 import { getSafeInsets, isFullscreen, toggleFullscreen } from "../fullscreen.js";
 
@@ -29,6 +31,7 @@ export class UIScene extends Phaser.Scene {
     gs.events.on("level-complete", this.onLevelComplete, this);
     gs.events.on("banner", this.showBanner, this);
     gs.events.on("toast", this.showToast, this);
+    gs.events.on("grab-state", this.onGrabState, this);
 
     this.events.once("shutdown", () => {
       this.scale.off("resize", this.onResize, this);
@@ -39,6 +42,7 @@ export class UIScene extends Phaser.Scene {
       gs.events.off("level-complete", this.onLevelComplete, this);
       gs.events.off("banner", this.showBanner, this);
       gs.events.off("toast", this.showToast, this);
+      gs.events.off("grab-state", this.onGrabState, this);
     });
 
     gs.emitHud();
@@ -51,7 +55,7 @@ export class UIScene extends Phaser.Scene {
   createTopHud() {
     // Top-left panel container (origin at top-left of panel)
     this.hudPanel = this.add.container(0, 0).setDepth(20);
-    this.hudBg = this.add.rectangle(136, 38, 272, 76, 0x0d0407, 0.78)
+    this.hudBg = this.add.rectangle(142, 52, 284, 104, 0x0d0407, 0.8)
       .setStrokeStyle(2, 0x7d1622);
     this.levelText = this.add.text(12, 8, "LV 1 • Crimson Horizon", {
       fontFamily: "'Cinzel', Georgia, serif",
@@ -76,7 +80,40 @@ export class UIScene extends Phaser.Scene {
     this.spBg = this.add.rectangle(152, 57, 206, 11, 0x091a26).setStrokeStyle(1, 0x1d6c8f);
     this.spFill = this.add.rectangle(51, 57, 202, 7, 0x38bdf8).setOrigin(0, 0.5);
 
-    this.hudPanel.add([this.hudBg, this.levelText, this.hpLabel, this.hpBg, this.hpFill, this.spLabel, this.spBg, this.spFill]);
+    this.lifeIcon = this.add.image(22, 83, "fx_life").setScale(0.56);
+    this.livesText = this.add.text(36, 74, "x3", {
+      fontFamily: "'Cinzel', Georgia, serif",
+      fontSize: "14px",
+      fontStyle: "bold",
+      color: "#ffe082",
+    });
+
+    this.weaponIcon = this.add.image(82, 83, "fx_weapon_blade").setScale(0.52);
+    this.weaponText = this.add.text(98, 75, "CELESTIAL BLADE I", {
+      fontFamily: "'Cinzel', Georgia, serif",
+      fontSize: "12px",
+      fontStyle: "bold",
+      color: "#7dd3fc",
+    });
+
+    this.hudPanel.add([
+      this.hudBg, this.levelText, this.hpLabel, this.hpBg, this.hpFill,
+      this.spLabel, this.spBg, this.spFill,
+      this.lifeIcon, this.livesText, this.weaponIcon, this.weaponText,
+    ]);
+
+    // Grab escape prompt (hidden unless grabbed)
+    this.grabContainer = this.add.container(0, 0).setVisible(false).setDepth(26);
+    this.grabBg = this.add.rectangle(0, 0, 310, 44, 0x1a0308, 0.88).setStrokeStyle(2, 0xff2a44);
+    this.grabLabel = this.add.text(0, -10, "GRABBED! MASH ATTACK / JUMP!", {
+      fontFamily: "'Cinzel', Georgia, serif",
+      fontSize: "13px",
+      fontStyle: "bold",
+      color: "#ffd0d8",
+    }).setOrigin(0.5);
+    this.grabBarBg = this.add.rectangle(0, 10, 260, 10, 0x2c0710).setStrokeStyle(1, 0xff4d6a);
+    this.grabBarFill = this.add.rectangle(-128, 10, 0, 6, 0x6ee7ff).setOrigin(0, 0.5);
+    this.grabContainer.add([this.grabBg, this.grabLabel, this.grabBarBg, this.grabBarFill]);
 
     // Top-right controls: Score, Fullscreen, SFX, Pause icon
     this.scoreText = this.add.text(0, 0, "SCORE: 0", {
@@ -249,7 +286,7 @@ export class UIScene extends Phaser.Scene {
     });
     this.restartBtn = this.makeMenuBtn("btn_restart", () => {
       sfx.click();
-      this.gameScene.scene.restart({ levelId: this.gameScene.levelId, score: this.gameScene.score });
+      this.gameScene.scene.restart({ levelId: this.gameScene.levelId, score: this.gameScene.score, lives: this.gameScene.lives, weaponId: this.gameScene.weaponId, weaponTier: this.gameScene.weaponTier });
     });
     this.menuBtn = this.makeMenuBtn("btn_menu", () => {
       sfx.click();
@@ -276,11 +313,12 @@ export class UIScene extends Phaser.Scene {
     this.nextBtn = this.makeMenuBtn("btn_start", () => {
       sfx.click();
       const nextId = Math.min(25, this.gameScene.levelId + 1);
-      this.gameScene.scene.restart({ levelId: nextId, score: this.gameScene.score });
+      this.gameScene.scene.restart({ levelId: nextId, score: this.gameScene.score, lives: this.gameScene.lives, weaponId: this.gameScene.weaponId, weaponTier: this.gameScene.weaponTier });
     });
     this.retryBtn = this.makeMenuBtn("btn_restart", () => {
       sfx.click();
-      this.gameScene.scene.restart({ levelId: this.gameScene.levelId, score: 0 });
+      const fresh = resetRunState();
+      this.gameScene.scene.restart({ levelId: this.gameScene.levelId, score: 0, ...fresh });
     });
     this.endMenuBtn = this.makeMenuBtn("btn_menu", () => {
       sfx.click();
@@ -306,6 +344,7 @@ export class UIScene extends Phaser.Scene {
     const safe = getSafeInsets();
     const padTop = Math.max(10, safe.top + 8);
     const padBottom = Math.max(12, safe.bottom + 10);
+    if (this.grabContainer) this.grabContainer.setPosition(w / 2, Math.max(122, h * 0.25));
     const padLeft = Math.max(12, safe.left + 10);
     const padRight = Math.max(12, safe.right + 10);
     const isPortrait = h > w;
@@ -392,6 +431,17 @@ export class UIScene extends Phaser.Scene {
     this.hpFill.width = 202 * Phaser.Math.Clamp(data.hp / data.maxHp, 0, 1);
     this.onEnergyUpdate(data.energy, data.maxEnergy);
     this.scoreText.setText(`SCORE: ${data.score.toLocaleString()}`);
+    if (this.livesText && data.lives != null) {
+      this.livesText.setText(`x${data.lives}`);
+      this.livesText.setColor(data.lives <= 1 ? "#ff6b7a" : "#ffe082");
+    }
+    if (this.weaponText && data.weaponId) {
+      const wDef = getWeapon(data.weaponId);
+      this.weaponIcon.setTexture(wDef.iconKey);
+      this.weaponText.setText(formatWeaponLabel(data.weaponId, data.weaponTier || 1));
+      const hex = "#" + wDef.accent.toString(16).padStart(6, "0");
+      this.weaponText.setColor(hex);
+    }
 
     if (data.boss) {
       this.bossContainer.setVisible(true);
@@ -407,6 +457,18 @@ export class UIScene extends Phaser.Scene {
     if (this.btnSpecial) {
       this.btnSpecial.setAlpha(energy >= 32 ? 0.94 : 0.45);
     }
+  }
+
+
+  onGrabState(info) {
+    if (!this.grabContainer) return;
+    if (!info || !info.active) {
+      this.grabContainer.setVisible(false);
+      return;
+    }
+    this.grabContainer.setVisible(true);
+    const pct = Phaser.Math.Clamp((info.struggle || 0) / Math.max(1, info.needed || 4), 0, 1);
+    this.grabBarFill.width = 256 * pct;
   }
 
   onPauseChanged(paused) {
