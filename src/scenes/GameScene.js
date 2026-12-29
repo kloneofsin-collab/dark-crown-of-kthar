@@ -2,6 +2,7 @@ import { buildLevelData } from "../levels.js";
 import { recordLevelClear, loadRunState, saveRunState, resetRunState } from "../storage.js";
 import { WEAPON_IDS, MAX_WEAPON_TIER, getWeapon, getWeaponDamage, getBoltDamage, formatWeaponLabel } from "../weapons.js";
 import { sfx } from "../audio.js";
+import { rigForEnemy, attachPuppet, updateAllPuppets } from "../puppet.js";
 
 const ENEMY_CONFIGS = {
   grunt_1: { hp: 46, speed: 120, dmg: 14, score: 120, scale: 0.68, ranged: false, flyer: false, bodyW: 48, bodyH: 116, animated: true },
@@ -59,6 +60,7 @@ export class GameScene extends Phaser.Scene {
 
     this.createBackgrounds();
     this.createWorldGeometry();
+    this.createTorches();
     this.createPlayer();
     this.createEnemies();
     this.createProjectilesAndHazards();
@@ -80,6 +82,17 @@ export class GameScene extends Phaser.Scene {
         this.scene.stop("UIScene");
       }
     });
+
+    // Pose puppets after the physics step so limbs and feet match the final world position.
+    this.pendingPuppetDt = null;
+    const syncPuppets = () => {
+      if (this.pendingPuppetDt === null) return;
+      const dt = this.pendingPuppetDt;
+      this.pendingPuppetDt = null;
+      updateAllPuppets(this, dt);
+    };
+    this.events.on("postupdate", syncPuppets);
+    this.events.once("shutdown", () => this.events.off("postupdate", syncPuppets));
 
     this.emitHud();
     this.showBanner(`LEVEL ${this.levelId}: ${this.levelData.title.toUpperCase()}`, this.levelData.actInfo.name);
@@ -159,16 +172,18 @@ export class GameScene extends Phaser.Scene {
     this.caveOverlay = null;
 
     if (mode === "cave") {
-      this.caveBase = this.add.rectangle(width / 2, height / 2, width, height, 0x0b0305)
+      this.caveBase = this.add.rectangle(width / 2, height / 2, width, height, 0x160810)
         .setScrollFactor(0).setDepth(-30);
       const caveBg = this.add.tileSprite(width / 2, height / 2, width, height, "bg_cave")
         .setScrollFactor(0).setDepth(-20);
+      caveBg.setData("bgKey", "bg_cave");
       this.parallaxLayers.push({ sprite: caveBg, factor: 0.22, yOff: 0 });
     } else {
       // Single red sun sky: fixed (never tiled so there is always ONE red sun!)
       this.skyBg = this.add.image(width / 2, height / 2, "bg_sky_redsun")
         .setScrollFactor(0)
         .setDepth(-30);
+      this.skyBg.setData("bgKey", "bg_sky_redsun");
       if (mode === "palace") this.skyBg.setTint(0xff99a8);
 
       if (mode === "wasteland") {
@@ -176,6 +191,8 @@ export class GameScene extends Phaser.Scene {
           .setScrollFactor(0).setDepth(-20);
         const ruins = this.add.tileSprite(width / 2, height / 2, width, height, "bg_mid_ruins")
           .setScrollFactor(0).setDepth(-15);
+        spires.setData("bgKey", "bg_far_spires");
+        ruins.setData("bgKey", "bg_mid_ruins");
         this.parallaxLayers.push(
           { sprite: spires, factor: 0.14, yOff: 16 },
           { sprite: ruins, factor: 0.3, yOff: 28 }
@@ -185,6 +202,8 @@ export class GameScene extends Phaser.Scene {
           .setScrollFactor(0).setDepth(-20).setAlpha(0.95);
         const ruins = this.add.tileSprite(width / 2, height / 2, width, height, "bg_mid_ruins")
           .setScrollFactor(0).setDepth(-15).setAlpha(0.75);
+        homes.setData("bgKey", "bg_alien_homes");
+        ruins.setData("bgKey", "bg_mid_ruins");
         this.parallaxLayers.push(
           { sprite: homes, factor: 0.2, yOff: 10 },
           { sprite: ruins, factor: 0.36, yOff: 34 }
@@ -194,6 +213,8 @@ export class GameScene extends Phaser.Scene {
           .setScrollFactor(0).setDepth(-20).setTint(0xd46a7a);
         const spires = this.add.tileSprite(width / 2, height / 2, width, height, "bg_far_spires")
           .setScrollFactor(0).setDepth(-15).setTint(0x9e3545);
+        homes.setData("bgKey", "bg_alien_homes");
+        spires.setData("bgKey", "bg_far_spires");
         this.parallaxLayers.push(
           { sprite: homes, factor: 0.18, yOff: 8 },
           { sprite: spires, factor: 0.34, yOff: 26 }
@@ -219,6 +240,66 @@ export class GameScene extends Phaser.Scene {
       this.caveOverlay = this.add.rectangle(width / 2, height / 2, width, height, 0x050103, 0.26)
         .setScrollFactor(0)
         .setDepth(18);
+      this.caveOverlay.setAlpha(0.1);
+    }
+    this.brightenBackgrounds();
+  }
+
+  brightenBackgrounds() {
+    // Bake a brighter copy of each backdrop once at load. Cheaper than a
+    // per-frame postFX pass, and works on Canvas fallback too.
+    const cave = this.levelData.act === 2;
+    const lift = (obj, amount, gamma) => {
+      if (!obj) return;
+      const rawKey = obj.getData("bgKey") || obj.texture.key;
+      const key = rawKey.endsWith("__lit") ? rawKey.slice(0, -5) : rawKey;
+      const brightKey = `${key}__lit`;
+      if (!this.textures.exists(brightKey)) {
+        const src = this.textures.get(key).getSourceImage();
+        if (!src || !src.width || !src.height) return;
+        const c = this.textures.createCanvas(brightKey, src.width, src.height);
+        const ctx = c.getContext();
+        ctx.drawImage(src, 0, 0);
+        const img = ctx.getImageData(0, 0, src.width, src.height);
+        const d = img.data;
+        const lut = new Uint8ClampedArray(256);
+        for (let v = 0; v < 256; v++) lut[v] = Math.round(255 * Math.pow(v / 255, gamma) * amount + (1 - amount) * 0);
+        for (let i = 0; i < d.length; i += 4) {
+          d[i] = lut[d[i]];
+          d[i + 1] = lut[d[i + 1]];
+          d[i + 2] = lut[d[i + 2]];
+        }
+        ctx.putImageData(img, 0, 0);
+        c.refresh();
+      }
+      const frame = obj.frame?.name;
+      obj.setTexture(brightKey);
+    };
+    lift(this.skyBg, 1.12, 0.82);
+    for (const layer of this.parallaxLayers) lift(layer.sprite, cave ? 1.25 : 1.15, cave ? 0.68 : 0.74);
+  }
+
+  brightenTerrain(act) {
+    for (const prefix of ["terrain_act", "terrain_cap_act", "ledge_step_act", "ledge_act"]) {
+      const key = prefix + act;
+      const brightKey = key + "__lit";
+      if (this.textures.exists(brightKey)) continue;
+      const src = this.textures.get(key).getSourceImage();
+      const c = this.textures.createCanvas(brightKey, src.width, src.height);
+      const ctx = c.getContext();
+      ctx.drawImage(src, 0, 0);
+      const img = ctx.getImageData(0, 0, src.width, src.height);
+      const d = img.data;
+      const lut = new Uint8ClampedArray(256);
+      for (let v = 0; v < 256; v++) lut[v] = Math.round(255 * Math.pow(v / 255, 0.76) * 1.12);
+      for (let i = 0; i < d.length; i += 4) {
+        if (!d[i + 3]) continue;
+        d[i] = lut[d[i]];
+        d[i + 1] = lut[d[i + 1]];
+        d[i + 2] = lut[d[i + 2]];
+      }
+      ctx.putImageData(img, 0, 0);
+      c.refresh();
     }
   }
 
@@ -235,8 +316,9 @@ export class GameScene extends Phaser.Scene {
 
     // Tiered ground plateaus: solid blocks from each tier's top down past the bottom of the screen.
     const act = this.levelData.act;
-    const terrainKey = `terrain_act${act}`;
-    const capKey = `terrain_cap_act${act}`;
+    this.brightenTerrain(act);
+    const terrainKey = 'terrain_act' + act + '__lit';
+    const capKey = 'terrain_cap_act' + act + '__lit';
     for (const seg of this.levelData.groundSegments) {
       const top = seg.top ?? gy;
       const depth = 1300 - top;
@@ -259,7 +341,7 @@ export class GameScene extends Phaser.Scene {
 
     // Elevated static platforms
     for (const p of this.levelData.platforms) {
-      const plat = this.platformGroup.create(p.x + p.w / 2, p.y, p.tier === "step" ? `ledge_step_act${this.levelData.act}` : `ledge_act${this.levelData.act}`);
+      const plat = this.platformGroup.create(p.x + p.w / 2, p.y, p.tier === 'step' ? 'ledge_step_act' + this.levelData.act + '__lit' : 'ledge_act' + this.levelData.act + '__lit');
       plat.setDisplaySize(p.w, 42);
       plat.y = (p.top ?? (p.y - 13)) + 21;
       plat.refreshBody();
@@ -426,6 +508,8 @@ export class GameScene extends Phaser.Scene {
         squash: 0,
         shadow: cfg.flyer ? null : this.add.image(e.x, e.y + 1, "fx_shadow").setDepth(4).setScale(0.62, 0.65).setAlpha(0.65),
       });
+      const rig = rigForEnemy(this, e.key);
+      if (rig) attachPuppet(this, sprite, rig);
     }
   }
 
@@ -633,6 +717,8 @@ export class GameScene extends Phaser.Scene {
     this.updateFallingRocks(dt);
     this.updateDrops(dt);
     this.updateShadows();
+    this.pendingPuppetDt = dt;
+    this.updateTorches(dt);
     this.cleanupProjectiles();
   }
 
@@ -1763,6 +1849,10 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.bossEntity = boss;
+    {
+      const rig = rigForEnemy(this, b.key);
+      if (rig) attachPuppet(this, boss, rig, { boss: true });
+    }
     this.lockBossArenaCamera();
     sfx.bossRoar();
     this.cameras.main.shake(320, 0.008);
@@ -2082,6 +2172,10 @@ export class GameScene extends Phaser.Scene {
             biteDone: false, diveStartX: sx, diveStartY: this.levelData.groundY - 150, diveTargetX: sx, diveTargetY: this.levelData.groundY - 60, diveProgress: 0, squash: 0, shadow: null,
           });
           this.burstParticles(sx, this.levelData.groundY - 150, 0xff2a55, 14);
+          {
+            const rig = rigForEnemy(this, "creature_2");
+            if (rig) attachPuppet(this, m, rig);
+          }
           this.bossSummons.push(m);
         }
         st.recoverTimer = 0.7 * rate;
@@ -2535,4 +2629,90 @@ export class GameScene extends Phaser.Scene {
       boss: bossData ? { name: bossData.name, subtitle: bossData.subtitle, hp: bossData.hp, maxHp: bossData.maxHp } : null,
     });
   }
+
+  createTorches() {
+    this.torches = [];
+    const palette = {
+      brazier: { halo: 0xff8a3a, flame: true, ember: [0xffb050, 0xff6a20, 0xffd080] },
+      fungus: { halo: 0x4fe0d0, flame: false, ember: [0x7fffe8, 0x6aa8ff, 0xbffff4] },
+      crystal: { halo: 0xd050c8, flame: false, ember: [0xff80c0, 0xc070ff, 0xffc0e0] },
+    };
+    if (this.levelData.act === 4) palette.crystal = { halo: 0xc050ff, flame: false, ember: [0xd890ff, 0xff70b0, 0xf0c0ff] };
+    for (const t of this.levelData.torches || []) {
+      const pal = palette[t.kind] || palette.brazier;
+      const key = `torch_${t.kind}`;
+      const baseY = t.kind === 'crystal' ? 70 : t.kind === 'fungus' ? 64 : 62;
+      const standH = this.textures.get(key).getSourceImage().height;
+      const stand = this.add.image(t.x, t.y, key).setOrigin(0.5, baseY / standH).setDepth(5);
+      const flameY = t.kind === "brazier" ? t.y - 38 : t.kind === "fungus" ? t.y - 40 : t.y - 52;
+      const halo = this.add.image(t.x, flameY + 6, "fx_light_halo")
+        .setDepth(6).setBlendMode(Phaser.BlendModes.ADD).setTint(pal.halo).setAlpha(0.55).setScale(1.55);
+      let flame = null;
+      if (pal.flame) {
+        flame = this.add.image(t.x, t.y - 36, "fx_flame_0").setOrigin(0.5, 1).setDepth(5.5).setScale(0.95);
+      }
+      const emitter = this.add.particles(t.x, flameY, "fx_ember", {
+        lifespan: { min: 700, max: 1400 },
+        speedY: { min: -46, max: -18 },
+        speedX: { min: -12, max: 12 },
+        scale: { start: 0.7, end: 0 },
+        alpha: { start: 0.9, end: 0 },
+        tint: pal.ember,
+        frequency: 260,
+        quantity: 1,
+        maxParticles: 6,
+        blendMode: "ADD",
+      }).setDepth(6);
+      this.torches.push({
+        x: t.x, y: t.y, kind: t.kind, stand, halo, flame, emitter,
+        phase: Math.random() * Math.PI * 2,
+        baseScale: t.kind === "brazier" ? 1.6 : 1.45,
+        flameTick: 0,
+      });
+    }
+  }
+
+  updateTorches(dt) {
+    if (!this.torches) return;
+    const cam = this.cameras.main;
+    const view = cam.worldView;
+    const t = this.elapsed;
+    for (const tr of this.torches) {
+      const onScreen = tr.x > view.x - 260 && tr.x < view.right + 260 &&
+        tr.y > view.y - 100 && tr.y < view.bottom + 260;
+      if (!onScreen) {
+        if (tr.stand.visible) {
+          tr.stand.setVisible(false);
+          tr.halo.setVisible(false);
+          tr.flame?.setVisible(false);
+          tr.emitter.stop();
+          tr.emitter.setVisible(false);
+        }
+        continue;
+      }
+      if (!tr.stand.visible) {
+        tr.stand.setVisible(true);
+        tr.halo.setVisible(true);
+        tr.flame?.setVisible(true);
+        tr.emitter.setVisible(true);
+        tr.emitter.start();
+      }
+      const f = Math.sin(t * 11 + tr.phase) * 0.5 + Math.sin(t * 17.3 + tr.phase * 2.1) * 0.3 + Math.sin(t * 5.1 + tr.phase) * 0.2;
+      const pulse = tr.kind === "brazier" ? 1 : 0.6;
+      tr.halo.setScale(tr.baseScale * (1 + f * 0.07 * pulse));
+      tr.halo.setAlpha(0.5 + f * 0.1 * pulse + 0.06);
+      if (tr.flame) {
+        tr.flameTick += dt;
+        if (tr.flameTick > 0.08) {
+          tr.flameTick = 0;
+          tr.flame.setTexture(`fx_flame_${Math.floor(Math.random() * 4)}`);
+        }
+        tr.flame.setScale(0.92 + f * 0.08, 1 + f * 0.14);
+      } else {
+        // crystal / fungus glow breathes
+        tr.stand.setAlpha(0.9 + f * 0.1);
+      }
+    }
+  }
+
 }

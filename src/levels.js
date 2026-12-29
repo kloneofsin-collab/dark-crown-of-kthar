@@ -718,9 +718,68 @@ export function buildLevelData(id) {
     }
   }
 
+  // Torches / crystal lamps: stand on solid ground or ledges, clear of spikes,
+  // checkpoints, altars, lift columns and moving-platform sweeps.
+  const torches = [];
+  {
+    const spacing = act === 2 ? 380 : 420;
+    const blocked = (x, top) =>
+      Math.abs(x - (spec.length - 140)) < 110 ||
+      platforms.some((p) => x + 24 > p.x && x - 24 < p.x + p.w &&
+        p.top < top - 1 && p.top + SLAB > top - 82) ||
+      mergedGround.some((g) => x + 24 > g.x && x - 24 < g.x + g.w && g.top < top - 2) ||
+      checkpoints.some((c) => Math.abs(c.x - x) < 90) ||
+      spikes.some((sp) => Math.abs(sp.x - x) < 80 && Math.abs(sp.y - top) < 60) ||
+      weaponAltars.some((a) => Math.abs(a.x - x) < 90 && Math.abs(a.y - top) < 40) ||
+      movingPlatforms.some((mp) => { const sw = sweepRect(mp); return overlaps(sw, { l: x - 40, r: x + 40, t: top - 100, b: top + 40 }); }) ||
+      torches.some((t) => Math.abs(t.x - x) < 150 && Math.abs(t.y - top) < 40);
+    const kindFor = (i) => {
+      if (act === 2) return i % 3 === 2 ? "fungus" : "brazier";
+      if (act >= 3) return i % 2 === 1 ? "crystal" : "brazier";
+      return "brazier";
+    };
+    let idx = 0;
+    for (let tx = 300; tx < spec.length - 160; tx += spacing) {
+      const cands = [];
+      for (const off of [0, -60, 60, -120, 120, -180, 180]) cands.push(tx + off);
+      let done = false;
+      for (const x of cands) {
+        if (x < 220 || x > spec.length - 150) continue;
+        const g = mergedGround.find((s) => x > s.x + 46 && x < s.x + s.w - 46);
+        if (!g) continue;
+        if (blocked(x, g.top)) continue;
+        torches.push({ x: Math.round(x), y: g.top, kind: kindFor(idx++), surface: "ground" });
+        done = true;
+        break;
+      }
+      if (!done) {
+        // Try a ledge near this x instead.
+        for (const p of platforms) {
+          if (p.w < 120) continue;
+          const x = p.x + p.w / 2;
+          if (Math.abs(x - tx) > 260) continue;
+          if (blocked(x, p.top)) continue;
+          torches.push({ x: Math.round(x), y: p.top, kind: kindFor(idx++), surface: "ledge" });
+          break;
+        }
+      }
+    }
+    // Guarantee at least a few per level.
+    if (torches.length < 3) {
+      for (const g of mergedGround) {
+        if (torches.length >= 3) break;
+        const x = g.x + g.w / 2;
+        if (g.w < 140 || blocked(x, g.top)) continue;
+        torches.push({ x: Math.round(x), y: g.top, kind: kindFor(idx++), surface: "ground" });
+      }
+    }
+    torches.sort((a, b) => a.x - b.x);
+  }
+
   return {
     ...spec,
     actInfo: ACTS[spec.act],
+    torches,
     groundY: GROUND_Y,
     tierTops: TIER_TOP,
     arenaStart: playEnd,

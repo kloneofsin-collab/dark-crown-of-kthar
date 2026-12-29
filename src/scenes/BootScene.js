@@ -328,6 +328,8 @@ export class BootScene extends Phaser.Scene {
     g.fillEllipse(48, 12, 94, 22);
     g.generateTexture("fx_shadow", 96, 24);
 
+    this.createLightTextures();
+
     // Crimson Greatblade sweeping arc
     g.clear();
     g.fillStyle(0xff1f3a, 0.85);
@@ -611,4 +613,108 @@ export class BootScene extends Phaser.Scene {
     }
     t.refresh();
   }
+
+  createLightTextures() {
+    const mk = (key, w, h, draw) => {
+      if (this.textures.exists(key)) return;
+      const c = this.textures.createCanvas(key, w, h);
+      draw(c.getContext(), w, h);
+      c.refresh();
+    };
+    // Soft radial light halo (white; tinted per torch)
+    mk("fx_light_halo", 256, 256, (ctx, w, h) => {
+      const g = ctx.createRadialGradient(w / 2, h / 2, 4, w / 2, h / 2, w / 2);
+      g.addColorStop(0, "rgba(255,255,255,0.95)");
+      g.addColorStop(0.18, "rgba(255,255,255,0.55)");
+      g.addColorStop(0.45, "rgba(255,255,255,0.2)");
+      g.addColorStop(0.75, "rgba(255,255,255,0.05)");
+      g.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    });
+    // Small ember / spark
+    mk("fx_ember", 12, 12, (ctx, w, h) => {
+      const g = ctx.createRadialGradient(6, 6, 0, 6, 6, 6);
+      g.addColorStop(0, "rgba(255,255,230,1)");
+      g.addColorStop(0.4, "rgba(255,190,90,0.8)");
+      g.addColorStop(1, "rgba(255,90,20,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    });
+    // Flame frames: 4 flicker shapes, drawn pointing up from bottom centre.
+    for (let f = 0; f < 4; f++) {
+      mk(`fx_flame_${f}`, 32, 48, (ctx, w, h) => {
+        const sway = [0, 3, -2, 1.5][f];
+        const tall = [1, 0.9, 1.08, 0.96][f];
+        const flame = (scale, color) => {
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          const bx = 16, by = 46;
+          const top = by - 40 * tall * scale;
+          ctx.moveTo(bx, top);
+          ctx.bezierCurveTo(bx + 11 * scale + sway, top + 16 * scale, bx + 12 * scale, by - 6, bx, by);
+          ctx.bezierCurveTo(bx - 12 * scale, by - 6, bx - 11 * scale + sway, top + 16 * scale, bx + sway * 0.6, top);
+          ctx.closePath();
+          ctx.fill();
+        };
+        flame(1, "rgba(255,92,20,0.92)");
+        flame(0.72, "rgba(255,170,50,0.95)");
+        flame(0.42, "rgba(255,240,170,1)");
+      });
+    }
+    // Brazier: iron bowl on a short stand. Origin bottom.
+    mk("torch_brazier", 44, 64, (ctx) => {
+      ctx.fillStyle = "#1a1418";
+      ctx.fillRect(19, 34, 6, 24);
+      ctx.beginPath(); ctx.moveTo(8, 62); ctx.lineTo(36, 62); ctx.lineTo(30, 56); ctx.lineTo(14, 56); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#2c2328";
+      ctx.beginPath(); ctx.moveTo(4, 26); ctx.lineTo(40, 26); ctx.lineTo(33, 38); ctx.lineTo(11, 38); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = "#6a5a62"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(4, 26); ctx.lineTo(40, 26); ctx.stroke();
+      ctx.strokeStyle = "#4a3a42"; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(11, 38); ctx.lineTo(33, 38); ctx.stroke();
+      // legs
+      ctx.strokeStyle = "#1a1418"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(20, 40); ctx.lineTo(10, 60); ctx.moveTo(24, 40); ctx.lineTo(34, 60); ctx.stroke();
+      // coals
+      ctx.fillStyle = "#ff5a1e";
+      ctx.fillRect(10, 23, 24, 3);
+    });
+    // Cave fungus lamp: glowing mushroom cluster.
+    mk("torch_fungus", 44, 64, (ctx) => {
+      ctx.fillStyle = "#2a2230";
+      ctx.fillRect(8, 58, 28, 6);
+      const shroom = (x, top, w, h, col) => {
+        ctx.fillStyle = "#b8c8c0";
+        ctx.fillRect(x - 2, top + h * 0.4, 4, 58 - top - h * 0.4);
+        ctx.fillStyle = col;
+        ctx.beginPath(); ctx.ellipse(x, top + h * 0.4, w / 2, h * 0.45, 0, Math.PI, 0); ctx.fill();
+      };
+      shroom(13, 34, 16, 16, "#3fd6c8");
+      shroom(31, 38, 14, 14, "#4f8cff");
+      shroom(22, 20, 22, 20, "#5cf0d8");
+      ctx.fillStyle = "rgba(230,255,250,0.8)";
+      ctx.beginPath(); ctx.arc(19, 25, 2, 0, Math.PI * 2); ctx.arc(26, 28, 1.6, 0, Math.PI * 2); ctx.fill();
+    });
+    // Alien crystal lamp on a gothic stand.
+    mk("torch_crystal", 44, 72, (ctx) => {
+      ctx.fillStyle = "#17121c";
+      ctx.beginPath(); ctx.moveTo(10, 70); ctx.lineTo(34, 70); ctx.lineTo(29, 64); ctx.lineTo(15, 64); ctx.closePath(); ctx.fill();
+      ctx.fillRect(19, 40, 6, 26);
+      ctx.fillStyle = "#2a2030";
+      ctx.beginPath(); ctx.moveTo(12, 42); ctx.lineTo(32, 42); ctx.lineTo(28, 36); ctx.lineTo(16, 36); ctx.closePath(); ctx.fill();
+      const crystal = (cx, base, w, h, col) => {
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(cx, base - h); ctx.lineTo(cx + w / 2, base - h * 0.45); ctx.lineTo(cx + w * 0.3, base);
+        ctx.lineTo(cx - w * 0.3, base); ctx.lineTo(cx - w / 2, base - h * 0.45); ctx.closePath(); ctx.fill();
+      };
+      crystal(14, 38, 8, 18, "#b0305a");
+      crystal(30, 38, 8, 20, "#8a2bd0");
+      crystal(22, 38, 12, 32, "#e0407a");
+      ctx.fillStyle = "rgba(255,210,230,0.85)";
+      ctx.beginPath(); ctx.moveTo(22, 9); ctx.lineTo(24.5, 20); ctx.lineTo(22, 26); ctx.lineTo(20.5, 19); ctx.closePath(); ctx.fill();
+    });
+  }
+
 }
