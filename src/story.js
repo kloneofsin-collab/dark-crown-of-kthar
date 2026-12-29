@@ -335,8 +335,8 @@ export const ENDING = [
   {
     bg: "bg_alien_homes",
     cast: [
-      { key: "princess", x: 0.8, s: 0.8, dim: true },
-      { key: "grunt_2", x: 0.92, s: 0.75, dim: true },
+      { key: "princess", x: 0.8, s: 0.85 },
+      { key: "grunt_2", x: 0.93, s: 0.75 },
     ],
     caption: "THE HOUSE SCATTERS",
     text: "Without the Crown, the alien army flees to the stars. In the shadows, Princess Nyxara watches, and smiles.",

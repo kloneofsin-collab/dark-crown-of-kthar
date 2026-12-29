@@ -241,7 +241,7 @@ class StoryScene extends Phaser.Scene {
         if (m.key === "hero_zaryn" && this.textures.exists("hero_zaryn_sheet")) {
           // static portrait is fine
         }
-        if (m.dim) img.setTint(0xb0707a).setAlpha(0.92);
+        if (m.dim) img.setTint(0xc8909a).setAlpha(0.95);
         if (m.fallen) img.setAngle(90).setAlpha(0.8).setTint(0x884455);
         img.__m = m;
         this.castImgs.push(img);
@@ -604,8 +604,9 @@ class StoryScene extends Phaser.Scene {
       img.setScale(targetH / img.height);
       img.setPosition(w * m.x, feetY);
       if (m.fallen) {
-        img.setAngle(78).setAlpha(0.9).setTint(0xc0888e);
-        img.setPosition(w * m.x, feetY - img.displayWidth * 0.42);
+        // Lying on the throne floor, fully in view above the text box.
+        img.setOrigin(0.5, 0.5).setAngle(90).setAlpha(0.95).setTint(0xd9a0a6);
+        img.setPosition(w * m.x, feetY - img.displayWidth * 0.5 - 4);
       }
     }
 

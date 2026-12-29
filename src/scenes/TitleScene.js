@@ -1,4 +1,4 @@
-import { loadSave } from "../storage.js";
+import { loadSave, resetRunState } from "../storage.js";
 import { sfx } from "../audio.js";
 import { music } from "../music.js";
 import { getSafeInsets, isFullscreen, toggleFullscreen } from "../fullscreen.js";
