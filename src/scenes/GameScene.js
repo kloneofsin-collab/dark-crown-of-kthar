@@ -2101,10 +2101,17 @@ export class GameScene extends Phaser.Scene {
     const px = this.player.x;
     const py = this.player.y;
     const dir = px < boss.x ? -1 : 1;
-    if (dir !== st.facing && st.windup <= 0 && !st.mawDive) {
+    // Turn only when the player is clearly on the other side, so a boss standing
+    // next to Zaryn does not flicker back and forth.
+    if (dir !== st.facing && st.windup <= 0 && !st.mawDive && Math.abs(px - boss.x) > 26) {
       st.facing = dir;
-      st.turnEase = 0.62;
+      st.turnEase = 0.7;
+      st.turnTimer = 0.24;
       boss.setFlipX(dir < 0);
+    }
+    if (st.turnTimer > 0) {
+      st.turnTimer -= dt;
+      if (st.turnTimer <= 0 && st.pendingTurn) { st.facing = st.pendingTurn; st.pendingTurn = 0; }
     }
     st.turnEase = Phaser.Math.Linear(st.turnEase, 1.0, Math.min(1, dt * 14));
 
@@ -2122,10 +2129,13 @@ export class GameScene extends Phaser.Scene {
       md.t += dt * (st.enraged ? 1.55 : 1.3);
       const p = Math.min(1, md.t);
       const arch = Math.sin(p * Math.PI);
-      const nx = Phaser.Math.Linear(md.sx, md.tx, p);
-      const ny = Phaser.Math.Linear(md.sy, this.levelData.groundY - 220, p) + arch * (this.levelData.groundY - 36 - md.sy);
-      boss.body.setVelocity((nx - boss.x) * 6.5, (ny - boss.y) * 6.5);
-      boss.setRotation(dir * (0.24 - p * 0.48));
+      const e = p * p * (3 - 2 * p);
+      const nx = Phaser.Math.Linear(md.sx, md.tx, e);
+      const ny = Phaser.Math.Linear(md.sy, this.levelData.groundY - 220, e) + Math.sin(e * Math.PI) * (this.levelData.groundY - 36 - md.sy);
+      // Drive toward the arc point gently so the dive accelerates and pulls up smoothly.
+      boss.body.setVelocity((nx - boss.x) * 9, (ny - boss.y) * 9);
+      const diveRot = dir * (0.2 - e * 0.4);
+      boss.setRotation(Phaser.Math.Linear(boss.rotation, diveRot, 0.25));
       if (!md.bit && p >= 0.46 && p <= 0.6) {
         md.bit = true;
         this.triggerBiteFx(boss.x, boss.y - 45, dir, 1.45);
@@ -2141,25 +2151,35 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
+    // Eased locomotion: velocity approaches its target with limited acceleration,
+    // so bosses start, stop and reverse like a body with weight.
+    const accelTo = (target, accel) => {
+      const v = boss.body.velocity.x;
+      const step = accel * dt;
+      boss.body.setVelocityX(Math.abs(target - v) <= step ? target : v + Math.sign(target - v) * step);
+    };
+    const grounded = st.type !== "maw";
+    if (grounded) boss.setRotation(0);
+
     if (st.hoverSweep > 0) {
       st.hoverSweep -= dt;
-      const hoverY = this.levelData.groundY - 92 + Math.sin(this.elapsed * 5) * 14;
+      const hoverY = this.levelData.groundY - 70 + Math.sin(this.elapsed * 2.6) * 8;
       boss.body.setAllowGravity(false);
-      boss.body.setVelocity(st.sweepDir * (st.enraged ? 340 : 270), (hoverY - boss.y) * 4);
-      boss.setRotation(st.sweepDir * 0.08);
+      accelTo(st.sweepDir * (st.enraged ? 250 : 200), 520);
+      boss.body.setVelocityY((hoverY - boss.y) * 3);
+      boss.setRotation(0);
       if (st.hoverSweep <= 0) {
         boss.body.setAllowGravity(true);
-        boss.setRotation(0);
         st.recoverTimer = 0.65;
       }
     } else if (st.burrowTimer > 0) {
       st.burrowTimer -= dt;
       boss.setAlpha(0.45);
-      boss.body.setVelocityX(Phaser.Math.Linear(boss.body.velocity.x, dir * 360, 0.2));
+      accelTo(dir * 230, 420);
       this.spawnDust(boss.x, this.levelData.groundY - 4, 2, 55);
       if (st.burrowTimer <= 0) {
         boss.setAlpha(1);
-        boss.body.setVelocity(0, -490);
+        boss.body.setVelocity(0, -420);
         this.cameras.main.shake(200, 0.008);
         this.burstParticles(boss.x, this.levelData.groundY - 12, 0xff3b5c, 18);
         this.time.delayedCall(540, () => {
@@ -2172,26 +2192,66 @@ export class GameScene extends Phaser.Scene {
       }
     } else if (st.recoverTimer > 0) {
       st.recoverTimer -= dt;
-      boss.body.setVelocityX(boss.body.velocity.x * 0.86);
+      // Settle to a stop; heavy bosses take a little longer.
+      accelTo(0, st.type === "king" || st.type === "leviathan" ? 520 : 760);
       if (st.type === "maw") {
-        const hoverY = this.levelData.groundY - 210 + Math.sin(this.elapsed * 2.5) * 35;
-        boss.body.setVelocityY((hoverY - boss.y) * 2.0);
+        const hoverY = this.levelData.groundY - 215 + Math.sin(this.elapsed * 1.7) * 18;
+        boss.body.setVelocityY((hoverY - boss.y) * 1.6);
       }
     } else if (st.type === "maw") {
+      // Cruising flight: follow the player loosely, banking into turns, tentacles trailing.
       const center = (minX + maxX) * 0.5;
-      const hoverX = Phaser.Math.Clamp(center + Math.sin(this.elapsed * 1.15) * ((maxX - minX) * 0.36), minX, maxX);
-      const hoverY = this.levelData.groundY - 225 + Math.sin(this.elapsed * 2.3) * 68;
-      boss.body.setVelocity((hoverX - boss.x) * 2.0, (hoverY - boss.y) * 2.2);
-      boss.setRotation(Phaser.Math.Clamp(boss.body.velocity.x / 720, -0.22, 0.22));
+      const side = px < center ? 1 : -1;
+      const hoverX = Phaser.Math.Clamp(px + side * 230 + Math.sin(this.elapsed * 0.55) * 90, minX, maxX);
+      const hoverY = this.levelData.groundY - 225 + Math.sin(this.elapsed * 1.5) * 26;
+      const want = Phaser.Math.Clamp((hoverX - boss.x) * 1.4, -170, 170);
+      accelTo(want, 260);
+      boss.body.setVelocityY(Phaser.Math.Linear(boss.body.velocity.y, Phaser.Math.Clamp((hoverY - boss.y) * 1.5, -120, 120), Math.min(1, dt * 3)));
+      const bank = Phaser.Math.Clamp(boss.body.velocity.x / 900, -0.16, 0.16);
+      boss.setRotation(Phaser.Math.Linear(boss.rotation, bank, Math.min(1, dt * 4)));
     } else {
       const dist = Math.abs(px - boss.x);
-      const desired = dist > 165 ? dir * st.speed * (st.enraged ? 1.25 : 0.94) : 0;
-      boss.body.setVelocityX(Phaser.Math.Linear(boss.body.velocity.x, desired, 0.09));
-      boss.setRotation(Math.abs(boss.body.velocity.x) > 40 ? dir * 0.04 : 0);
+      const pace = {
+        leviathan: 92, general: 112, princess: 124, queen: 86, king: 84,
+      }[st.type] || 100;
+      const speed = pace * (st.enraged ? 1.22 : 1);
+      // Preferred fighting distance, and a little personal pacing per boss.
+      const near = st.type === "queen" ? 230 : st.type === "princess" ? 150 : 135;
+      const far = near + (st.type === "leviathan" ? 60 : 45);
+      let want = 0;
+      if (st.windup > 0) {
+        want = 0;
+      } else if (dist > far) {
+        want = dir * speed;
+      } else if (dist < near - 40) {
+        // Too close: step or drift back while still facing the player.
+        want = -dir * speed * (st.type === "queen" ? 0.7 : 0.55);
+      } else if (st.type === "queen" || st.type === "princess") {
+        // Circle: drift sideways slowly, reversing every couple of seconds.
+        st.circleTimer = (st.circleTimer ?? 1.6) - dt;
+        if (st.circleTimer <= 0) { st.circleDir = -(st.circleDir ?? 1); st.circleTimer = 1.8 + Math.random() * 1.2; }
+        want = (st.circleDir ?? 1) * speed * 0.38;
+      } else if (st.type === "king") {
+        // Heavy: advance, then plant and wait.
+        st.paceTimer = (st.paceTimer ?? 0) + dt;
+        want = (st.paceTimer % 3.2) < 2.0 && dist > near ? dir * speed * 0.8 : 0;
+      } else {
+        want = dist > near ? dir * speed * 0.6 : 0;
+      }
+      // Don't push into the arena walls.
+      if ((boss.x <= minX + 2 && want < 0) || (boss.x >= maxX - 2 && want > 0)) want = 0;
+      const accel = st.type === "king" ? 300 : st.type === "leviathan" ? 340 : st.type === "queen" ? 240 : 460;
+      if (st.turnTimer > 0) want = 0;
+      accelTo(want, accel);
+      // Queen glides: a gentle hover of a couple of pixels, feet still reading as grounded.
+      if (st.type === "queen" && boss.body.blocked.down) {
+        st.glidePhase = (st.glidePhase ?? 0) + dt * 2.2;
+      }
     }
 
-    const pulse = Math.sin(this.elapsed * (st.enraged ? 9 : 5)) * 0.028;
-    boss.setScale((st.scale + pulse) * st.turnEase, st.scale - pulse);
+    // No squash-and-stretch pulse: the puppet handles breathing, steps and turns.
+    st.turnEase = 1;
+    boss.setScale(st.scale, st.scale);
 
     if (st.windup > 0) {
       st.windup -= dt;
@@ -2235,7 +2295,7 @@ export class GameScene extends Phaser.Scene {
 
     if (st.type === "leviathan") {
       if (pending === "bite") {
-        boss.body.setVelocity(dir * 520, -130);
+        boss.body.setVelocity(dir * 330, -90);
         this.time.delayedCall(190, () => {
           if (!boss.active) return;
           this.triggerBiteFx(boss.x, boss.y - 68, dir, 1.55);
@@ -2249,7 +2309,7 @@ export class GameScene extends Phaser.Scene {
         st.burrowTimer = st.enraged ? 0.75 : 0.95;
         st.actionTimer = 2.0 * rate;
       } else {
-        boss.body.setVelocity(dir * 270, -590);
+        boss.body.setVelocity(dir * 200, -520);
         this.time.delayedCall(620, () => {
           if (!boss.active) return;
           this.cameras.main.shake(200, 0.007);
@@ -2279,7 +2339,7 @@ export class GameScene extends Phaser.Scene {
           this.time.delayedCall(i * 210, () => {
             if (!boss.active) return;
             const d = this.player.x < boss.x ? -1 : 1;
-            boss.body.setVelocityX(d * 340);
+            boss.body.setVelocityX(d * 230);
             const arc = this.add.image(boss.x + d * 68, boss.y - 108, "fx_slash_greatblade")
               .setFlipX(d < 0).setDepth(13).setBlendMode("ADD").setScale(0.9 + i * 0.14);
             this.tweens.add({ targets: arc, x: arc.x + d * 32, alpha: 0, duration: 170, onComplete: () => arc.destroy() });
@@ -2294,7 +2354,7 @@ export class GameScene extends Phaser.Scene {
         st.recoverTimer = 0.72 * rate;
         st.actionTimer = 1.95 * rate;
       } else if (pending === "dash") {
-        boss.body.setVelocity(dir * 580, -140);
+        boss.body.setVelocity(dir * 400, -60);
         for (let i = 0; i < 3; i++) {
           this.time.delayedCall(i * 65, () => {
             if (!boss.active) return;
@@ -2306,7 +2366,7 @@ export class GameScene extends Phaser.Scene {
         st.recoverTimer = 0.55 * rate;
         st.actionTimer = 1.55 * rate;
       } else {
-        boss.body.setVelocityX(dir * 460);
+        boss.body.setVelocityX(dir * 320);
         this.time.delayedCall(180, () => {
           if (!boss.active) return;
           if (Math.abs(this.player.x - boss.x) < 118 && Math.abs(this.player.y - boss.y) < 95) {
@@ -2332,12 +2392,15 @@ export class GameScene extends Phaser.Scene {
         let nx = Phaser.Math.Clamp(px + (Math.random() < 0.5 ? 210 : -210), minX, maxX);
         if (Math.abs(nx - px) < 130) nx = Phaser.Math.Clamp(px + (nx >= px ? 190 : -190), minX, maxX);
         const reticle = this.add.circle(nx, this.levelData.groundY - 90, 24, 0xff2a55, 0.45).setDepth(13);
-        boss.setAlpha(0.38);
-        this.tweens.add({ targets: reticle, scale: 0.4, alpha: 0.9, duration: 220, onComplete: () => reticle.destroy() });
-        this.time.delayedCall(220, () => {
+        // Vanish: fade out with a wisp, reappear at the new spot and fade back in.
+        this.tweens.killTweensOf(boss);
+        this.tweens.add({ targets: boss, alpha: 0, duration: 170, ease: "Sine.easeIn" });
+        this.tweens.add({ targets: reticle, scale: 0.4, alpha: 0.9, duration: 340, onComplete: () => reticle.destroy() });
+        this.time.delayedCall(250, () => {
           if (!boss.active) return;
           boss.setPosition(nx, this.levelData.groundY);
-          boss.setAlpha(1);
+          boss.setAlpha(0);
+          this.tweens.add({ targets: boss, alpha: 1, duration: 190, ease: "Sine.easeOut" });
           boss.body.setVelocity(0, 0);
           const d = this.player.x < boss.x ? -1 : 1;
           boss.setFlipX(d < 0);
@@ -2350,7 +2413,7 @@ export class GameScene extends Phaser.Scene {
         st.recoverTimer = 0.6 * rate;
         st.actionTimer = 1.6 * rate;
       } else {
-        boss.body.setVelocityX(-dir * 210);
+        boss.body.setVelocityX(-dir * 150);
         const spread = st.enraged ? 2.0 : 1.5;
         for (let i = -spread; i <= spread; i += 1) {
           const a = Phaser.Math.Angle.Between(boss.x, boss.y - 90, px, py - 50) + i * 0.18;
@@ -2411,7 +2474,7 @@ export class GameScene extends Phaser.Scene {
           this.time.delayedCall(i * 260, () => {
             if (!boss.active) return;
             const d = this.player.x < boss.x ? -1 : 1;
-            boss.body.setVelocity(d * 520, -140);
+            boss.body.setVelocity(d * 300, -60);
             const arc = this.add.image(boss.x + d * 82, boss.y - 120, "fx_slash_greatblade")
               .setFlipX(d < 0).setDepth(13).setBlendMode("ADD").setScale(1.35);
             this.tweens.add({ targets: arc, x: arc.x + d * 40, alpha: 0, duration: 200, onComplete: () => arc.destroy() });
@@ -2421,7 +2484,7 @@ export class GameScene extends Phaser.Scene {
         st.recoverTimer = 0.7 * rate;
         st.actionTimer = 1.65 * rate;
       } else if (pending === "slam") {
-        boss.body.setVelocity(dir * 220, -560);
+        boss.body.setVelocity(dir * 170, -500);
         this.time.delayedCall(580, () => {
           if (!boss.active) return;
           this.cameras.main.shake(280, 0.012);
@@ -2440,7 +2503,7 @@ export class GameScene extends Phaser.Scene {
         st.recoverTimer = 0.85 * rate;
         st.actionTimer = 2.1 * rate;
       } else {
-        boss.body.setVelocityX(dir * 490);
+        boss.body.setVelocityX(dir * 330);
         this.time.delayedCall(190, () => {
           if (!boss.active) return;
           if (Math.abs(this.player.x - boss.x) < 126 && Math.abs(this.player.y - boss.y) < 105) {

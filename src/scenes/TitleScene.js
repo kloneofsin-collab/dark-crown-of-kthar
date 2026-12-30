@@ -1,6 +1,7 @@
 import { loadSave, resetRunState } from "../storage.js";
 import { sfx } from "../audio.js";
 import { music } from "../music.js";
+import { rigForEnemy, attachPuppet, updatePuppet } from "../puppet.js";
 import { getSafeInsets, isFullscreen, toggleFullscreen } from "../fullscreen.js";
 
 export class TitleScene extends Phaser.Scene {
@@ -45,6 +46,24 @@ export class TitleScene extends Phaser.Scene {
       .setOrigin(0.5, 1).setFlipX(true).setTint(0x7c202c).setAlpha(0.86).setDepth(2);
     this.king = this.add.image(0, 0, "king")
       .setOrigin(0.5, 1).setFlipX(true).setDepth(3);
+    // King Kthar idles opposite Zaryn: breathing, robe sway, arm gestures, eye glow.
+    const kingRig = rigForEnemy(this, "king");
+    if (kingRig) attachPuppet(this, this.king, kingRig);
+    this.kingTime = 0;
+    this.kingGesture = 0;
+    this.kingNextGesture = 2.6;
+    if (!this.textures.exists("title_eye_glow")) {
+      const g = this.textures.createCanvas("title_eye_glow", 48, 48);
+      const gc = g.getContext();
+      const grad = gc.createRadialGradient(24, 24, 1, 24, 24, 24);
+      grad.addColorStop(0, "rgba(255,120,110,1)");
+      grad.addColorStop(0.35, "rgba(255,40,50,0.55)");
+      grad.addColorStop(1, "rgba(180,0,20,0)");
+      gc.fillStyle = grad;
+      gc.fillRect(0, 0, 48, 48);
+      g.refresh();
+    }
+    this.kingGlow = this.add.image(0, 0, "title_eye_glow").setBlendMode("ADD").setDepth(3.1);
 
     // Gothic Title
     this.titleMain = this.add.text(0, 0, "DARK CROWN", {
@@ -244,6 +263,43 @@ export class TitleScene extends Phaser.Scene {
     const dt = delta / 1000;
     if (this.spires) this.spires.tilePositionX += 10 * dt;
     if (this.ruins) this.ruins.tilePositionX += 22 * dt;
+    this.updateKing(dt);
+  }
+
+  updateKing(dt) {
+    const king = this.king;
+    if (!king?.puppet) return;
+    this.kingTime += dt;
+    const t = this.kingTime;
+    // Occasional menacing gesture: the near arm lifts toward Zaryn, then lowers.
+    if (t >= this.kingNextGesture && this.kingGesture <= 0) {
+      this.kingGesture = 0.0001;
+      this.kingGestureT = 0;
+    }
+    let gesture = 0;
+    if (this.kingGesture > 0) {
+      this.kingGestureT += dt;
+      const d = 1.6;
+      const u = Math.min(1, this.kingGestureT / d);
+      gesture = Math.sin(u * Math.PI) ** 1.4;
+      if (u >= 1) {
+        this.kingGesture = 0;
+        this.kingNextGesture = t + 3.4 + Math.random() * 2.2;
+      }
+    }
+    updatePuppet(this, king, dt, { state: "patrol", gesture });
+    // Slow weight shift, in step with the breath.
+    const shift = Math.sin(t * 0.9) * 1.6 * king.scaleY;
+    for (const part of Object.values(king.puppet.parts)) part.x += shift;
+    // Eye glow pulse, brighter during the gesture.
+    const eye = [133.5, 26];
+    const flip = king.flipX ? -1 : 1;
+    const lx = (eye[0] - king.width * 0.5) * king.scaleX * flip;
+    const ly = (eye[1] - king.height) * king.scaleY;
+    const pulse = 0.45 + 0.35 * (0.5 + 0.5 * Math.sin(t * 2.6)) + gesture * 0.35;
+    this.kingGlow.setPosition(king.x + lx + shift, king.y + ly)
+      .setScale(king.scaleX * (0.9 + pulse * 0.5))
+      .setAlpha(Math.min(1, pulse));
   }
 
   makeImageButton(x, y, key, scale, onClick) {

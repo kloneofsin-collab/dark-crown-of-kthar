@@ -211,28 +211,28 @@ const CREATURE_RIGS = {
 
 const BOSS_RIGS = {
   general: {
-    w: 160, h: 240, waist: 137,
+    w: 160, h: 240, waist: 137, stride: 24, lift: 13, bob: 3.6, knee: 160, hem: 214, split: 100, soft: 9, sway: 5.0,
     limbs: [
       { name: "armR", poly: [[116,99],[133,99],[137,124],[141,139],[130,145],[123,130],[116,113]], pivot: [120,102], side: 1 },
       { name: "armL", poly: [[49,79],[64,79],[62,106],[59,127],[53,139],[44,135],[46,113]], pivot: [58,82], side: -1 },
     ],
   },
   princess: {
-    w: 176, h: 264, waist: 150,
+    w: 176, h: 264, waist: 150, stride: 24, lift: 13, bob: 3.4, knee: 184, hem: 238, split: 108, soft: 9, sway: 5.4,
     limbs: [
       { name: "armL", poly: [[53,82],[68,82],[69,108],[65,132],[59,147],[49,145],[51,119]], pivot: [63,85], side: -1 },
       { name: "armR", poly: [[119,96],[130,96],[139,124],[144,143],[133,151],[128,132],[120,115]], pivot: [122,99], side: 1 },
     ],
   },
   queen: {
-    w: 192, h: 288, waist: 161,
+    w: 192, h: 288, waist: 161, stride: 13, lift: 5, bob: 1.8, knee: 214, hem: 262, split: 118, soft: 12, sway: 9.0, glide: true,
     limbs: [
       { name: "armL", poly: [[57,91],[74,90],[72,125],[72,153],[65,174],[54,170],[54,137]], pivot: [68,93], side: -1 },
       { name: "armR", poly: [[133,103],[143,103],[153,137],[156,158],[145,164],[139,143],[132,122]], pivot: [136,106], side: 1 },
     ],
   },
   king: {
-    w: 192, h: 288, waist: 164,
+    w: 192, h: 288, waist: 164, stride: 27, lift: 14, bob: 4.0, knee: 200, hem: 260, split: 118, soft: 10, sway: 5.2,
     limbs: [
       { name: "armR", poly: [[137,108],[148,108],[158,137],[160,157],[148,163],[143,143],[136,124]], pivot: [140,111], side: 1 },
       { name: "armL", poly: [[55,91],[72,91],[73,125],[77,148],[68,161],[58,151],[54,124]], pivot: [66,94], side: -1 },
@@ -257,7 +257,7 @@ function buildCreatureRig(scene, key) {
       const pulse = Math.sin(t * Math.PI * 2);
       if (y < 47) {
         const weight = smooth(clamp((47 - y) / 15, 0, 1));
-        return { dx: 0, dy: (47 - y) * pulse * 0.035 * weight, center: 64, scale: 1 - pulse * 0.055 * weight };
+        return { dx: 0, dy: (47 - y) * pulse * 0.06 * weight, center: 64, scale: 1 - pulse * 0.085 * weight };
       }
       return { dx: 0, dy: -pulse * 2 * (y - 47) / 81, center: 64, scale: 1 };
     });
@@ -369,7 +369,8 @@ function buildDeformedLoop(scene, rig, src, name, count, rowTransform) {
         // Two continuous sections let the outer tentacles drift in different phases.
         for (const [a, b] of [[0, 64], [64, 128]]) {
           const fa = clamp((y - 47) / 81, 0, 1);
-          const shift = (x) => Math.sin(t * Math.PI * 2 - fa * 4.8 + (x - 64) * 0.035) * 9 * fa * fa;
+          const shift = (x) => Math.sin(t * Math.PI * 2 - fa * 4.8 + (x - 64) * 0.035) * 17 * fa * fa
+            + Math.sin(t * Math.PI * 4 + fa * 2.2) * 3 * fa;
           const da = a + shift(a), db = b + shift(b);
           ctx.drawImage(source, a, y, b - a, end - y,
             ox + pad + da, oy + pad + y0, db - da, y1 - y0);
@@ -388,9 +389,89 @@ function buildDeformedLoop(scene, rig, src, name, count, rowTransform) {
   rig.loops[name] = { key, count, pad, fw, fh };
 }
 
+// Per-pixel inverse warp for the robed royal bosses. Row slicing cannot move the
+// two feet independently, so each frame is resampled with a smooth displacement field.
+function royalGait(p, stance = 0.6) {
+  p = frac(p);
+  if (p < stance) return { x: 1 - 2 * (p / stance), y: 0 };
+  const t = (p - stance) / (1 - stance);
+  return { x: -1 + 2 * smooth(t), y: -Math.sin(Math.PI * t) };
+}
+
+function buildRoyalLoop(scene, rig, body, name, count, walking) {
+  const { w, h } = rig;
+  const pad = 12;
+  const fw = w + pad * 2, fh = h + pad;
+  const cols = 6, rows = Math.ceil(count / cols);
+  const c = canvasOf(fw * cols, fh * rows);
+  const ctx = c.getContext("2d");
+  const src = body.data;
+  const pm = new Float32Array(src.length);
+  for (let i = 0; i < src.length; i += 4) {
+    const a = src[i + 3] / 255;
+    pm[i] = src[i] * a; pm[i + 1] = src[i + 1] * a; pm[i + 2] = src[i + 2] * a; pm[i + 3] = src[i + 3];
+  }
+  const img = ctx.createImageData(fw, fh);
+  for (let f = 0; f < count; f++) {
+    const t = f / count, ph = t * Math.PI * 2;
+    const gl = royalGait(t), gr = royalGait(t + 0.5);
+    const bob = walking ? (1 - Math.cos(ph * 2)) * 0.5 * rig.bob : 0;
+    const out = img.data;
+    out.fill(0);
+    for (let fy = 0; fy < fh; fy++) {
+      const y = fy - pad;
+      const yc = clamp(y, 0, h - 1);
+      const low = smooth(clamp((yc - rig.knee) / (rig.hem - rig.knee), 0, 1));
+      const upper = 1 - smooth(clamp((yc - rig.waist * 0.55) / (rig.hem - rig.waist * 0.55), 0, 1));
+      const robe = clamp((yc - rig.waist) / (h - rig.waist), 0, 1);
+      const swayMask = Math.sin(Math.PI * robe);
+      for (let fx = 0; fx < fw; fx++) {
+        const x = fx - pad;
+        let dx = 0, dy = 0;
+        if (walking) {
+          const wl = 1 - smooth(clamp((x - (rig.split - rig.soft)) / (2 * rig.soft), 0, 1));
+          dx = low * (wl * gl.x + (1 - wl) * gr.x) * rig.stride;
+          dy = low * (wl * gl.y + (1 - wl) * gr.y) * rig.lift;
+          dy -= bob * upper;
+          dx += swayMask * Math.sin(ph * 2 - robe * 2.5) * rig.sway * 0.6;
+          dx += upper * 1.2;
+        } else {
+          dy -= Math.sin(ph) * 1.7 * upper * (yc < rig.waist ? 1 : 0.35);
+          dx += Math.sin(ph) * 1.3 * upper;
+          dx += swayMask * Math.sin(ph - robe * 2.0) * rig.sway * 0.55;
+        }
+        const sx = x - dx, sy = y - dy;
+        if (sx < 0 || sy < 0 || sx > w - 1 || sy > h - 1) continue;
+        const x0 = Math.floor(sx), y0 = Math.floor(sy);
+        const x1 = Math.min(w - 1, x0 + 1), y1 = Math.min(h - 1, y0 + 1);
+        const ax = sx - x0, ay = sy - y0;
+        const i00 = (y0 * w + x0) * 4, i10 = (y0 * w + x1) * 4, i01 = (y1 * w + x0) * 4, i11 = (y1 * w + x1) * 4;
+        const di = (fy * fw + fx) * 4;
+        for (let k = 0; k < 4; k++) {
+          const top = pm[i00 + k] * (1 - ax) + pm[i10 + k] * ax;
+          const bot = pm[i01 + k] * (1 - ax) + pm[i11 + k] * ax;
+          out[di + k] = top * (1 - ay) + bot * ay;
+        }
+        const a = out[di + 3];
+        if (a > 0.5) {
+          out[di] = out[di] * 255 / a;
+          out[di + 1] = out[di + 1] * 255 / a;
+          out[di + 2] = out[di + 2] * 255 / a;
+        }
+      }
+    }
+    const ox = (f % cols) * fw, oy = Math.floor(f / cols) * fh;
+    ctx.putImageData(img, ox, oy);
+  }
+  const key = "pup_" + rig.key + "_" + name;
+  const tex = scene.textures.addCanvas(key, c);
+  for (let f = 0; f < count; f++) tex.add(f, 0, (f % cols) * fw, Math.floor(f / cols) * fh, fw, fh);
+  rig.loops[name] = { key, count, pad, fw, fh };
+}
+
 function buildBossRig(scene, key) {
   const R = BOSS_RIGS[key], { w, h } = R;
-  const rig = newRig(key, "royal", w, h, { ...R, cycle: 100, loops: {} });
+  const rig = newRig(key, "royal", w, h, { ...R, cycle: (2 * R.stride) / 0.6, loops: {} });
   const src = readSource(scene, key, w, h);
   const taken = new Uint8Array(w * h);
   for (const limb of R.limbs) {
@@ -404,28 +485,11 @@ function buildBossRig(scene, key) {
   const body = copyImage(scene, src, w, h);
   for (let i = 0; i < w * h; i++) if (taken[i]) body.data[i * 4 + 3] = 0;
 
-  // Robes sway above a planted hem; the upper body breathes without lifting the feet.
-  for (const walking of [true, false]) {
-    buildDeformedLoop(scene, rig, body, walking ? "walk" : "idle", walking ? 16 : 12, (y, t) => {
-      const ph = t * Math.PI * 2;
-      const upper = 1 - smooth(clamp(y / h, 0, 1));
-      const robe = clamp((y - R.waist) / (h - R.waist), 0, 1);
-      const hem = smooth(clamp((y - (h - 95)) / 95, 0, 1));
-      if (walking) {
-        return {
-          dx: Math.sin(ph) * 2.2 * upper + Math.sin(Math.PI * robe) * Math.sin(ph * 2 - robe * 2.5) * 5,
-          dy: -Math.abs(Math.sin(ph)) * 2.4 * upper,
-          center: w / 2,
-          scale: 1 + Math.sin(ph) * 0.045 * Math.sin(Math.PI * hem),
-        };
-      }
-      return {
-        dx: Math.sin(Math.PI * robe) * Math.sin(ph - robe * 2) * 2.8 + Math.sin(ph) * upper * 1.1,
-        dy: -Math.sin(ph) * 1.6 * upper,
-        center: w / 2, scale: 1,
-      };
-    });
-  }
+  // Walk: the hidden legs step under the robe. Each foot travels back while planted
+  // (matching the ground speed) and swings forward lifted, so the feet never skate.
+  buildRoyalLoop(scene, rig, body, "walk", 16, true);
+  // Idle: breathing chest, slow weight shift and robe sway, feet planted.
+  buildRoyalLoop(scene, rig, body, "idle", 12, false);
   return rig;
 }
 
@@ -712,27 +776,47 @@ function updateRoyal(sprite, p, dt, info) {
   const rig = p.rig, b = p.blend, t = p.time;
   const boss = sprite.data?.get("boss");
   const idle = rig.loops.idle, walk = rig.loops.walk;
-  p.parts.idle.setFrame(Math.floor(frac(t / (boss?.enraged ? 1.5 : 2.6)) * idle.count));
+  // Idle breathing runs at about the hero's idle pace (4 frames at 5 fps ~ 0.8 s,
+  // slowed here to a calm ~2.4 s breath).
+  p.idleTime = (p.idleTime ?? t) + dt;
+  p.parts.idle.setFrame(Math.floor(frac(p.idleTime / (boss?.enraged ? 1.7 : 2.4)) * idle.count));
   p.parts.walk.setFrame(Math.floor(frac(p.phase) * walk.count));
-  let target = 0.025 * b;
-  if (info.state === "windup") target = -0.045;
-  else if (info.attacking) target = 0.07;
-  const ease = dt > 0 ? Math.min(1, dt * 10) : 1;
+  let target = 0.035 * b;
+  if (info.state === "windup") target = -0.06;
+  else if (info.attacking) target = 0.09;
+  else if (info.state === "recover") target = 0.02;
+  const ease = dt > 0 ? Math.min(1, dt * 8) : 1;
   p.lean = lerp(p.lean, target, ease);
+  // Smooth crossfade between the standing breath and the walk instead of a hard swap.
+  p.walkMix = lerp(p.walkMix ?? b, b, dt > 0 ? Math.min(1, dt * 9) : 1);
+  const mix = p.walkMix;
+  // Turns: briefly narrow the figure as it pivots, then settle.
+  const flip = sprite.flipX ? -1 : 1;
+  if (p.lastFlip === undefined) p.lastFlip = flip;
+  if (flip !== p.lastFlip) { p.lastFlip = flip; p.turn = 0; }
+  p.turn = p.turn === undefined ? 1 : Math.min(1, p.turn + dt / 0.22);
+  const pivot = p.turn < 1 ? 0.62 + 0.38 * smooth(p.turn) : 1;
   const lean = -p.lean;
-  const walking = b >= 0.5;
-  placePart(sprite, p.parts.idle, rig.w / 2, rig.h, lean, walking ? 0 : 1);
-  placePart(sprite, p.parts.walk, rig.w / 2, rig.h, lean, walking ? 1 : 0);
+  const place = (img, alpha) => {
+    placePart(sprite, img, rig.w / 2, rig.h, lean, alpha);
+    img.setScale(img.scaleX * pivot, img.scaleY);
+  };
+  place(p.parts.idle, 1 - mix);
+  place(p.parts.walk, mix);
   const ph = p.phase * Math.PI * 2;
+  const swing = rig.glide ? 0.2 : 0.46;
   rig.limbs.forEach((limb, idx) => {
-    let ang = Math.sin(t * 1.8 + idx * 2) * 0.055 + Math.cos(ph + idx * Math.PI) * 0.23 * b;
-    if (info.state === "windup") ang = limb.side > 0 ? 1.0 : -0.55;
-    else if (info.attacking) ang = limb.side > 0 ? 1.25 : 0.65;
+    let ang = Math.sin(t * 1.7 + idx * 2.1) * 0.05 + Math.cos(ph + idx * Math.PI) * swing * mix;
+    if (rig.glide) ang += Math.sin(t * 1.1 + idx) * 0.06;
+    if (info.state === "windup") ang = limb.side > 0 ? 0.95 : -0.5;
+    else if (info.attacking) ang = limb.side > 0 ? 1.2 : 0.6;
+    if (info.gesture) ang = limb.side > 0 ? ang - 0.15 : -0.2 - 0.75 * info.gesture;
     p[limb.name] = lerp(p[limb.name] ?? ang, ang, ease);
-    const upper = 1 - limb.pivot[1] / rig.h;
-    const bob = -Math.abs(Math.sin(ph)) * 2.4 * upper * b;
-    const at = rotateAround([limb.pivot[0], limb.pivot[1] + bob], [rig.w / 2, rig.h], lean);
+    const bob = -Math.abs(Math.sin(ph)) * rig.bob * mix;
+    const breath = -Math.sin(p.idleTime / 2.4 * Math.PI * 2) * 1.2 * (1 - mix);
+    const at = rotateAround([limb.pivot[0], limb.pivot[1] + bob + breath], [rig.w / 2, rig.h], lean);
     placePart(sprite, p.parts[limb.name], at[0], at[1], p[limb.name] + lean);
+    p.parts[limb.name].setScale(p.parts[limb.name].scaleX * pivot, p.parts[limb.name].scaleY);
   });
 }
 
