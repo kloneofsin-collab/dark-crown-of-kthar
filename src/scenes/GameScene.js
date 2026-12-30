@@ -60,6 +60,7 @@ export class GameScene extends Phaser.Scene {
 
     this.createBackgrounds();
     this.createWorldGeometry();
+    this.createLevelDecor();
     this.createTorches();
     this.createPlayer();
     this.createEnemies();
@@ -166,60 +167,43 @@ export class GameScene extends Phaser.Scene {
   createBackgrounds() {
     const { width, height } = this.scale;
     const mode = this.levelData.actInfo.bgMode;
+    const look = this.levelData.look || {};
     this.parallaxLayers = [];
     this.skyBg = null;
     this.caveBase = null;
     this.caveOverlay = null;
 
+    const addLayer = (L, depth) => {
+      const spr = this.add.tileSprite(width / 2, height / 2, width, height, L.key)
+        .setScrollFactor(0).setDepth(depth);
+      if (L.tint) spr.setTint(L.tint);
+      if (L.alpha !== undefined) spr.setAlpha(L.alpha);
+      if (L.flip) spr.setTilePosition(317, 0);
+      spr.setData("bgKey", L.key);
+      this.parallaxLayers.push({ sprite: spr, factor: L.factor ?? 0.2, yOff: L.yOff ?? 0 });
+    };
+
     if (mode === "cave") {
-      this.caveBase = this.add.rectangle(width / 2, height / 2, width, height, 0x160810)
+      this.caveBase = this.add.rectangle(width / 2, height / 2, width, height, look.caveBase ?? 0x160810)
         .setScrollFactor(0).setDepth(-30);
-      const caveBg = this.add.tileSprite(width / 2, height / 2, width, height, "bg_cave")
-        .setScrollFactor(0).setDepth(-20);
-      caveBg.setData("bgKey", "bg_cave");
-      this.parallaxLayers.push({ sprite: caveBg, factor: 0.22, yOff: 0 });
+      const layers = look.layers && look.layers.length ? look.layers : [{ key: "bg_cave", factor: 0.22, yOff: 0 }];
+      layers.forEach((L, i) => addLayer(L, -20 + i * 4));
     } else {
       // Single red sun sky: fixed (never tiled so there is always ONE red sun!)
       this.skyBg = this.add.image(width / 2, height / 2, "bg_sky_redsun")
         .setScrollFactor(0)
         .setDepth(-30);
       this.skyBg.setData("bgKey", "bg_sky_redsun");
-      if (mode === "palace") this.skyBg.setTint(0xff99a8);
+      const skyTint = look.skyTint ?? (mode === "palace" ? 0xff99a8 : 0xffffff);
+      if (skyTint !== 0xffffff) this.skyBg.setTint(skyTint);
 
-      if (mode === "wasteland") {
-        const spires = this.add.tileSprite(width / 2, height / 2, width, height, "bg_far_spires")
-          .setScrollFactor(0).setDepth(-20);
-        const ruins = this.add.tileSprite(width / 2, height / 2, width, height, "bg_mid_ruins")
-          .setScrollFactor(0).setDepth(-15);
-        spires.setData("bgKey", "bg_far_spires");
-        ruins.setData("bgKey", "bg_mid_ruins");
-        this.parallaxLayers.push(
-          { sprite: spires, factor: 0.14, yOff: 16 },
-          { sprite: ruins, factor: 0.3, yOff: 28 }
-        );
-      } else if (mode === "city") {
-        const homes = this.add.tileSprite(width / 2, height / 2, width, height, "bg_alien_homes")
-          .setScrollFactor(0).setDepth(-20).setAlpha(0.95);
-        const ruins = this.add.tileSprite(width / 2, height / 2, width, height, "bg_mid_ruins")
-          .setScrollFactor(0).setDepth(-15).setAlpha(0.75);
-        homes.setData("bgKey", "bg_alien_homes");
-        ruins.setData("bgKey", "bg_mid_ruins");
-        this.parallaxLayers.push(
-          { sprite: homes, factor: 0.2, yOff: 10 },
-          { sprite: ruins, factor: 0.36, yOff: 34 }
-        );
-      } else {
-        const homes = this.add.tileSprite(width / 2, height / 2, width, height, "bg_alien_homes")
-          .setScrollFactor(0).setDepth(-20).setTint(0xd46a7a);
-        const spires = this.add.tileSprite(width / 2, height / 2, width, height, "bg_far_spires")
-          .setScrollFactor(0).setDepth(-15).setTint(0x9e3545);
-        homes.setData("bgKey", "bg_alien_homes");
-        spires.setData("bgKey", "bg_far_spires");
-        this.parallaxLayers.push(
-          { sprite: homes, factor: 0.18, yOff: 8 },
-          { sprite: spires, factor: 0.34, yOff: 26 }
-        );
+      let layers = look.layers;
+      if (!layers || !layers.length) {
+        if (mode === "wasteland") layers = [{ key: "bg_far_spires", factor: 0.14, yOff: 16 }, { key: "bg_mid_ruins", factor: 0.3, yOff: 28 }];
+        else if (mode === "city") layers = [{ key: "bg_alien_homes", factor: 0.2, yOff: 10, alpha: 0.95 }, { key: "bg_mid_ruins", factor: 0.36, yOff: 34, alpha: 0.75 }];
+        else layers = [{ key: "bg_alien_homes", factor: 0.18, yOff: 8, tint: 0xd46a7a }, { key: "bg_far_spires", factor: 0.34, yOff: 26, tint: 0x9e3545 }];
       }
+      layers.forEach((L, i) => addLayer(L, -20 + i * 5));
     }
 
     // Ambient floating red embers
@@ -303,6 +287,237 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  createLevelDecor() {
+    const d = this.levelData;
+    const look = d.look || {};
+    // Terrain tint per level.
+    if (look.terrainTint && look.terrainTint !== 0xffffff) {
+      for (const obj of this.terrainSprites || []) obj.setTint(look.terrainTint);
+    }
+
+    // Chasm pools.
+    const poolColors = {
+      lava: { deep: 0x5a0c04, top: 0xff6a22, glow: 0xffa040 },
+      blood: { deep: 0x3a020c, top: 0xc4142e, glow: 0xff4060 },
+      crystal: { deep: 0x06243a, top: 0x2cc8e0, glow: 0x9cf4ff },
+    };
+    for (const pool of d.pools || []) {
+      const c = poolColors[pool.kind] || poolColors.lava;
+      const surface = 690;
+      this.add.rectangle(pool.x + pool.w / 2, (surface + 760) / 2, pool.w + 4, 760 - surface, c.deep, 0.95).setDepth(1.2);
+      this.add.rectangle(pool.x + pool.w / 2, surface + 5, pool.w + 4, 10, c.top, 0.95).setDepth(1.3);
+      this.add.rectangle(pool.x + pool.w / 2, surface - 6, pool.w + 4, 14, c.glow, 0.22).setDepth(1.3).setBlendMode(Phaser.BlendModes.ADD);
+    }
+
+    const g = this.add.graphics().setDepth(1);
+    const ink = 0x0c0508;
+    for (const p of d.decor || []) {
+      const s = p.scale || 1;
+      const x = p.x;
+      const y = p.y;
+      const f = p.flip ? -1 : 1;
+      switch (p.kind) {
+        case "bones": {
+          g.fillStyle(0xd8c8b0, 0.55);
+          for (let i = 0; i < 4; i++) {
+            const rx = x + f * i * 26 * s;
+            g.fillRoundedRect(rx - 4 * s, y - (70 - i * 8) * s, 8 * s, (70 - i * 8) * s, 4 * s);
+          }
+          g.fillStyle(0xe8dcc8, 0.6);
+          g.fillCircle(x - f * 30 * s, y - 22 * s, 20 * s);
+          g.fillStyle(ink, 0.6);
+          g.fillCircle(x - f * 36 * s, y - 26 * s, 6 * s);
+          g.fillCircle(x - f * 24 * s, y - 26 * s, 6 * s);
+          break;
+        }
+        case "wardstones": {
+          g.fillStyle(0x2a2226, 0.85);
+          g.fillRect(x - 22 * s, y - 120 * s, 44 * s, 120 * s);
+          g.fillStyle(0x3a3036, 0.85);
+          g.fillTriangle(x - 22 * s, y - 120 * s, x + 22 * s, y - 120 * s, x + f * 6 * s, y - 150 * s);
+          g.lineStyle(3, 0xff9a50, 0.55);
+          g.lineBetween(x, y - 100 * s, x, y - 40 * s);
+          g.lineBetween(x - 10 * s, y - 80 * s, x + 10 * s, y - 64 * s);
+          g.fillStyle(0x2a2226, 0.8);
+          g.fillRect(x + f * 40 * s, y - 26 * s, 50 * s, 26 * s);
+          break;
+        }
+        case "spikes_rock": {
+          g.fillStyle(0x140a0c, 0.85);
+          g.fillTriangle(x - 40 * s, y, x - 10 * s, y - 150 * s, x + 16 * s, y);
+          g.fillTriangle(x + 4 * s, y, x + 30 * s, y - 100 * s, x + 56 * s, y);
+          break;
+        }
+        case "monoliths": {
+          g.fillStyle(0x120a18, 0.88);
+          g.fillRect(x - 30 * s, y - 230 * s, 60 * s, 230 * s);
+          g.fillStyle(0x1e1226, 0.88);
+          g.fillTriangle(x - 30 * s, y - 230 * s, x + 30 * s, y - 230 * s, x + f * 34 * s, y - 190 * s);
+          g.fillStyle(0x120a18, 0.8);
+          g.save?.();
+          g.fillRect(x + f * 50 * s, y - 40 * s, 90 * s, 22 * s);
+          g.lineStyle(3, 0xb080ff, 0.45);
+          g.lineBetween(x - 8 * s, y - 200 * s, x + 6 * s, y - 120 * s);
+          break;
+        }
+        case "ribcage": {
+          g.lineStyle(7 * s, 0xd8c8b0, 0.5);
+          for (let i = 0; i < 5; i++) {
+            const rx = x + i * 34 * s;
+            g.beginPath();
+            g.arc(rx, y, (120 - i * 6) * s, Math.PI, Math.PI * 1.9, false);
+            g.strokePath();
+          }
+          break;
+        }
+        case "stalactites": {
+          g.fillStyle(0x1a0a10, 0.9);
+          g.fillTriangle(x - 26 * s, 0, x + 26 * s, 0, x + f * 4 * s, 150 * s);
+          g.fillStyle(0x2a1218, 0.8);
+          g.fillTriangle(x + f * 30 * s, 0, x + f * 58 * s, 0, x + f * 44 * s, 80 * s);
+          break;
+        }
+        case "crystals": {
+          g.fillStyle(0x3aa8e0, 0.55);
+          g.fillTriangle(x - 18 * s, y, x + 2 * s, y - 120 * s, x + 20 * s, y);
+          g.fillStyle(0x80e0ff, 0.5);
+          g.fillTriangle(x + f * 16 * s, y, x + f * 34 * s, y - 76 * s, x + f * 48 * s, y);
+          g.fillStyle(0xc8f8ff, 0.35);
+          g.fillTriangle(x - 4 * s, y, x + 2 * s, y - 110 * s, x + 8 * s, y);
+          break;
+        }
+        case "pillars": {
+          g.fillStyle(0x140a12, 0.85);
+          g.fillRect(x - 26 * s, y - 300 * s, 52 * s, 300 * s);
+          g.fillRect(x - 38 * s, y - 22 * s, 76 * s, 22 * s);
+          g.fillRect(x - 38 * s, y - 300 * s, 76 * s, 20 * s);
+          g.lineStyle(2, 0x000000, 0.4);
+          for (let k = -1; k <= 1; k++) g.lineBetween(x + k * 12 * s, y - 280 * s, x + k * 12 * s, y - 24 * s);
+          break;
+        }
+        case "fungi": {
+          g.fillStyle(0x2a6a64, 0.7);
+          g.fillRect(x - 6 * s, y - 60 * s, 12 * s, 60 * s);
+          g.fillStyle(0x50d8c8, 0.6);
+          g.fillEllipse(x, y - 62 * s, 70 * s, 34 * s);
+          g.fillStyle(0x2a6a64, 0.7);
+          g.fillRect(x + f * 40 * s - 4 * s, y - 34 * s, 8 * s, 34 * s);
+          g.fillStyle(0x70e8d8, 0.55);
+          g.fillEllipse(x + f * 40 * s, y - 36 * s, 42 * s, 22 * s);
+          break;
+        }
+        case "veins": {
+          g.lineStyle(6 * s, 0xc01838, 0.5);
+          g.beginPath();
+          g.moveTo(x, y);
+          g.lineTo(x + f * 20 * s, y - 80 * s);
+          g.lineTo(x - f * 10 * s, y - 150 * s);
+          g.lineTo(x + f * 30 * s, y - 240 * s);
+          g.strokePath();
+          g.lineStyle(3 * s, 0xff4060, 0.45);
+          g.lineBetween(x + f * 20 * s, y - 80 * s, x + f * 70 * s, y - 120 * s);
+          break;
+        }
+        case "gates": {
+          g.fillStyle(0x100a0c, 0.88);
+          g.fillRect(x - 90 * s, y - 250 * s, 34 * s, 250 * s);
+          g.fillRect(x + 56 * s, y - 250 * s, 34 * s, 250 * s);
+          g.fillRect(x - 104 * s, y - 280 * s, 208 * s, 34 * s);
+          g.fillTriangle(x - 104 * s, y - 280 * s, x + 104 * s, y - 280 * s, x, y - 330 * s);
+          break;
+        }
+        case "spires": {
+          g.fillStyle(0x0a0c1c, 0.85);
+          g.fillTriangle(x - 34 * s, y, x + 4 * s, y - 320 * s, x + 34 * s, y);
+          g.fillStyle(0x141830, 0.8);
+          g.fillTriangle(x + f * 30 * s, y, x + f * 52 * s, y - 200 * s, x + f * 74 * s, y);
+          break;
+        }
+        case "tentacles": {
+          g.lineStyle(14 * s, 0x2a0814, 0.85);
+          g.beginPath();
+          g.moveTo(x, y);
+          for (let k = 1; k <= 8; k++) {
+            const t = k / 8;
+            g.lineTo(x + f * Math.sin(t * 5) * 40 * s, y - t * 260 * s);
+          }
+          g.strokePath();
+          g.fillStyle(0xff4060, 0.4);
+          for (let k = 2; k <= 7; k += 2) {
+            const t = k / 8;
+            g.fillCircle(x + f * Math.sin(t * 5) * 40 * s, y - t * 260 * s, 5 * s);
+          }
+          break;
+        }
+        case "arches": {
+          g.fillStyle(0x1a0e08, 0.85);
+          g.fillRect(x - 110 * s, y - 200 * s, 28 * s, 200 * s);
+          g.fillRect(x + 82 * s, y - 200 * s, 28 * s, 200 * s);
+          g.lineStyle(26 * s, 0x1a0e08, 0.85);
+          g.beginPath();
+          g.arc(x, y - 200 * s, 96 * s, Math.PI, Math.PI * 2, false);
+          g.strokePath();
+          break;
+        }
+        case "banners": {
+          g.fillStyle(0x1a1414, 0.9);
+          g.fillRect(x - 4 * s, y - 260 * s, 8 * s, 260 * s);
+          g.fillStyle(0x8a1020, 0.8);
+          g.fillRect(x + 4 * s, y - 250 * s, 60 * s, 120 * s);
+          g.fillStyle(0x8a1020, 0.8);
+          g.fillTriangle(x + 4 * s, y - 130 * s, x + 64 * s, y - 130 * s, x + 34 * s, y - 104 * s);
+          break;
+        }
+        case "blades": {
+          g.fillStyle(0x1a1a22, 0.9);
+          g.fillTriangle(x - 16 * s, y, x + 6 * s, y - 210 * s, x + 18 * s, y);
+          g.fillStyle(0x9aa0b0, 0.35);
+          g.fillTriangle(x + 2 * s, y - 10 * s, x + 6 * s, y - 200 * s, x + 10 * s, y - 10 * s);
+          g.fillStyle(0x1a1a22, 0.85);
+          g.fillRect(x - 26 * s, y - 60 * s, 54 * s, 10 * s);
+          break;
+        }
+        case "eclipse_frames": {
+          g.lineStyle(10 * s, 0x201830, 0.9);
+          g.strokeRect(x - 70 * s, y - 230 * s, 140 * s, 230 * s);
+          g.fillStyle(0x08040c, 0.9);
+          g.fillCircle(x, y - 150 * s, 44 * s);
+          g.lineStyle(4 * s, 0xd8c8ff, 0.55);
+          g.strokeCircle(x + 8 * s, y - 154 * s, 46 * s);
+          break;
+        }
+        case "mirrors": {
+          g.fillStyle(0x3a2030, 0.9);
+          g.fillEllipse(x, y - 120 * s, 80 * s, 190 * s);
+          g.fillStyle(0xd8a8c8, 0.45);
+          g.fillEllipse(x, y - 120 * s, 62 * s, 168 * s);
+          g.fillStyle(0xffffff, 0.25);
+          g.fillEllipse(x - 12 * s, y - 150 * s, 14 * s, 70 * s);
+          break;
+        }
+        case "bloodfalls": {
+          g.fillStyle(0x20060a, 0.85);
+          g.fillRect(x - 50 * s, y - 280 * s, 100 * s, 40 * s);
+          g.fillStyle(0xb0102a, 0.55);
+          g.fillRect(x - 22 * s, y - 244 * s, 44 * s, 244 * s);
+          g.fillStyle(0xff4060, 0.3);
+          g.fillRect(x - 6 * s, y - 244 * s, 10 * s, 244 * s);
+          break;
+        }
+        case "chains": {
+          g.lineStyle(4 * s, 0x3a3050, 0.9);
+          const len = 180 * s;
+          for (let yy = 0; yy < len; yy += 18 * s) {
+            g.strokeEllipse(x, yy + 9 * s, 12 * s, 18 * s);
+          }
+          break;
+        }
+        default:
+          break;
+      }
+    }
+  }
+
   createWorldGeometry() {
     this.groundGroup = this.physics.add.staticGroup();
     this.platformGroup = this.physics.add.staticGroup();
@@ -319,11 +534,12 @@ export class GameScene extends Phaser.Scene {
     this.brightenTerrain(act);
     const terrainKey = 'terrain_act' + act + '__lit';
     const capKey = 'terrain_cap_act' + act + '__lit';
+    this.terrainSprites = [];
     for (const seg of this.levelData.groundSegments) {
       const top = seg.top ?? gy;
       const depth = 1300 - top;
-      this.add.tileSprite(seg.x + seg.w / 2, top + depth / 2, seg.w, depth, terrainKey).setDepth(2);
-      this.add.tileSprite(seg.x + seg.w / 2, top + 14, seg.w, 28, capKey).setDepth(3);
+      this.terrainSprites.push(this.add.tileSprite(seg.x + seg.w / 2, top + depth / 2, seg.w, depth, terrainKey).setDepth(2));
+      this.terrainSprites.push(this.add.tileSprite(seg.x + seg.w / 2, top + 14, seg.w, 28, capKey).setDepth(3));
       // Cliff faces on exposed sides
       const leftNeighbor = this.levelData.groundSegments.find((o) => Math.abs(o.x + o.w - seg.x) < 3);
       const rightNeighbor = this.levelData.groundSegments.find((o) => Math.abs(o.x - (seg.x + seg.w)) < 3);
