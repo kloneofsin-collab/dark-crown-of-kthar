@@ -673,8 +673,9 @@ function updateHumanoid(sprite, p, dt, info) {
   if (state === "windup") { leanTarget = -0.10; crouch = 5; }
   if (state === "attack") { leanTarget = 0.20; crouch = 3; }
   if (state === "recover") leanTarget = 0.04;
-  if (state === "grabbing") { leanTarget = 0.12; crouch = 2; }
-  const ease = dt > 0 ? Math.min(1, dt * 12) : 1;
+  const chomp = state === "grabbing" ? Math.pow(0.5 + 0.5 * Math.sin(t * 20), 2) : 0;
+  if (state === "grabbing") { leanTarget = 0.28 + chomp * 0.16; crouch = 5 + chomp * 6; }
+  const ease = dt > 0 ? Math.min(1, dt * (state === "grabbing" ? 18 : 12)) : 1;
   p.lean = lerp(p.lean, leanTarget, ease);
   const bob = 4 + b * (5 + (run ? 2 : 0) + (1 - Math.cos(ph * 2))) + crouch;
 
@@ -700,10 +701,13 @@ function updateHumanoid(sprite, p, dt, info) {
   if (state === "windup") {
     backArm = -0.35;
     frontArm = info.attackKind === "grab" ? 0.85 : 0.55;
-  } else if (state === "attack" || state === "grabbing") {
-    const grab = info.attackKind === "grab" || state === "grabbing";
-    backArm = grab ? 1.05 : -0.4;
-    frontArm = grab ? 1.35 : 1.05;
+  } else if (state === "grabbing") {
+    backArm = 1.18 + chomp * 0.18;
+    frontArm = 1.48 + chomp * 0.22;
+  } else if (state === "attack") {
+    const grab = info.attackKind === "grab";
+    backArm = grab ? 1.12 : -0.4;
+    frontArm = grab ? 1.45 : 1.05;
   }
   const armEase = dt > 0 ? Math.min(1, dt * 18) : 1;
   p.backArm = lerp(p.backArm ?? backArm, backArm, armEase);
@@ -720,8 +724,9 @@ function updateHumanoid(sprite, p, dt, info) {
 function updateCrawler(sprite, p, dt, info) {
   const rig = p.rig, { state, stance } = info;
   const b = p.blend, t = p.time;
+  const chomp = state === "grabbing" ? Math.pow(0.5 + 0.5 * Math.sin(t * 20), 2) : 0;
   const bob = b * (0.5 + 0.9 * (0.5 + 0.5 * Math.cos(p.phase * Math.PI * 4))) +
-    (1 - b) * (0.4 + 0.4 * Math.sin(t * 2.4)) + (state === "windup" ? 2 : 0);
+    (1 - b) * (0.4 + 0.4 * Math.sin(t * 2.4)) + (state === "windup" ? 2 : 0) + chomp * 6;
   rig.legs.forEach((L, idx) => {
     // Adjacent legs belong to alternating groups, half a cycle apart.
     const group = rig.key === "creature_1" ? [0, 1, 0, 1, 0, 0, 1, 0][idx] : idx % 2;
@@ -757,11 +762,12 @@ function updateCrawler(sprite, p, dt, info) {
     if (state === "attack") ang = -0.28;
     placePart(sprite, p.parts.tail, rig.tail.pivot[0], rig.tail.pivot[1] + bob, ang);
   }
+  const bodyTilt = state === "grabbing" ? -(0.16 + chomp * 0.14) : (state === "attack" ? -0.10 : 0);
   if (p.parts.claw) {
-    const ang = Math.sin(t * 4) * 0.09 + (state === "windup" ? -0.22 : state === "attack" ? 0.18 : 0);
+    const ang = Math.sin(t * 4) * 0.09 + (state === "windup" ? -0.24 : state === "grabbing" ? 0.28 + chomp * 0.18 : state === "attack" ? 0.22 : 0);
     placePart(sprite, p.parts.claw, rig.claw.pivot[0], rig.claw.pivot[1] + bob, ang);
   }
-  placePart(sprite, p.parts.body, rig.w / 2, rig.h + bob, 0);
+  placePart(sprite, p.parts.body, rig.w / 2, rig.h + bob, bodyTilt);
 }
 
 function updateJelly(sprite, p, dt, info) {
@@ -781,11 +787,14 @@ function updateRoyal(sprite, p, dt, info) {
   p.idleTime = (p.idleTime ?? t) + dt;
   p.parts.idle.setFrame(Math.floor(frac(p.idleTime / (boss?.enraged ? 1.7 : 2.4)) * idle.count));
   p.parts.walk.setFrame(Math.floor(frac(p.phase) * walk.count));
+  const chomp = info.state === "grabbing" ? Math.pow(0.5 + 0.5 * Math.sin(t * 20), 2) : 0;
   let target = 0.035 * b;
-  if (info.state === "windup") target = -0.06;
-  else if (info.attacking) target = 0.09;
+  if (info.state === "grabbing") target = 0.22 + chomp * 0.14;
+  else if (info.state === "grab_reach") target = 0.16;
+  else if (info.state === "windup") target = -0.09;
+  else if (info.attacking) target = 0.12;
   else if (info.state === "recover") target = 0.02;
-  const ease = dt > 0 ? Math.min(1, dt * 8) : 1;
+  const ease = dt > 0 ? Math.min(1, dt * (info.state === "grabbing" || info.state === "grab_reach" ? 16 : 9)) : 1;
   p.lean = lerp(p.lean, target, ease);
   // Smooth crossfade between the standing breath and the walk instead of a hard swap.
   p.walkMix = lerp(p.walkMix ?? b, b, dt > 0 ? Math.min(1, dt * 9) : 1);
@@ -797,22 +806,30 @@ function updateRoyal(sprite, p, dt, info) {
   p.turn = p.turn === undefined ? 1 : Math.min(1, p.turn + dt / 0.22);
   const pivot = p.turn < 1 ? 0.62 + 0.38 * smooth(p.turn) : 1;
   const lean = -p.lean;
+  const chompBob = chomp * 7;
   const place = (img, alpha) => {
-    placePart(sprite, img, rig.w / 2, rig.h, lean, alpha);
+    placePart(sprite, img, rig.w / 2, rig.h + chompBob, lean, alpha);
     img.setScale(img.scaleX * pivot, img.scaleY);
   };
   place(p.parts.idle, 1 - mix);
   place(p.parts.walk, mix);
   const ph = p.phase * Math.PI * 2;
-  const swing = rig.glide ? 0.2 : 0.46;
+  const swing = rig.glide ? 0.24 : 0.52;
   rig.limbs.forEach((limb, idx) => {
-    let ang = Math.sin(t * 1.7 + idx * 2.1) * 0.05 + Math.cos(ph + idx * Math.PI) * swing * mix;
-    if (rig.glide) ang += Math.sin(t * 1.1 + idx) * 0.06;
-    if (info.state === "windup") ang = limb.side > 0 ? 0.95 : -0.5;
-    else if (info.attacking) ang = limb.side > 0 ? 1.2 : 0.6;
+    let ang = Math.sin(t * 1.7 + idx * 2.1) * 0.06 + Math.cos(ph + idx * Math.PI) * swing * mix;
+    if (rig.glide) ang += Math.sin(t * 1.1 + idx) * 0.08;
+    if (info.state === "grabbing") {
+      ang = limb.side > 0 ? (1.38 + chomp * 0.22) : (1.08 + chomp * 0.18);
+    } else if (info.state === "grab_reach") {
+      ang = limb.side > 0 ? 1.55 : 1.25;
+    } else if (info.state === "windup") {
+      ang = limb.side > 0 ? 1.18 : -0.62;
+    } else if (info.attacking) {
+      ang = limb.side > 0 ? 1.46 : 0.78;
+    }
     if (info.gesture) ang = limb.side > 0 ? ang - 0.15 : -0.2 - 0.75 * info.gesture;
     p[limb.name] = lerp(p[limb.name] ?? ang, ang, ease);
-    const bob = -Math.abs(Math.sin(ph)) * rig.bob * mix;
+    const bob = -Math.abs(Math.sin(ph)) * rig.bob * mix + chompBob;
     const breath = -Math.sin(p.idleTime / 2.4 * Math.PI * 2) * 1.2 * (1 - mix);
     const at = rotateAround([limb.pivot[0], limb.pivot[1] + bob + breath], [rig.w / 2, rig.h], lean);
     placePart(sprite, p.parts[limb.name], at[0], at[1], p[limb.name] + lean);
@@ -853,8 +870,9 @@ export function updateAllPuppets(scene, dt) {
     if (!boss.active) destroyPuppet(boss);
     else {
       const st = boss.getData("boss");
-      const state = st?.windup > 0 ? "windup" : (st?.recoverTimer > 0 ? "recover" : "patrol");
-      const attacking = !!st && (st.recoverTimer > 0.3 || !!st.mawDive || st.hoverSweep > 0 || scene.grabState?.holder === boss);
+      const isHolding = scene.grabState?.holder === boss;
+      const state = isHolding ? "grabbing" : (st?.grabReachTimer > 0 ? "grab_reach" : (st?.windup > 0 ? "windup" : (st?.recoverTimer > 0 ? "recover" : "patrol")));
+      const attacking = !!st && (st.recoverTimer > 0.3 || !!st.mawDive || st.hoverSweep > 0 || isHolding || st.grabReachTimer > 0);
       updatePuppet(scene, boss, dt, { state, attacking, run: Math.abs(boss.body.velocity.x) > 300 });
     }
   }

@@ -96,6 +96,8 @@ export class BootScene extends Phaser.Scene {
 
   create() {
     this.createProceduralTextures();
+    this.createWorldPlatformTextures();
+    this.createAlienPlantTextures();
     this.createAnimations();
     this.scene.start("TitleScene");
   }
@@ -372,17 +374,36 @@ export class BootScene extends Phaser.Scene {
     ], true);
     g.generateTexture("fx_slash_lance", 168, 64);
 
-    // Jaw-snap bite fang arc
+    // Blood spatter droplet (replaces old teeth/jaw overlay)
     g.clear();
-    g.fillStyle(0xff2040, 0.92);
-    for (let i = 0; i < 5; i++) {
-      const x0 = 6 + i * 14;
-      g.fillTriangle(x0, 4, x0 + 7, 28, x0 + 14, 4);
-      g.fillStyle(0xffe0e6, 0.95);
-      g.fillTriangle(x0 + 3, 4, x0 + 7, 22, x0 + 11, 4);
-      g.fillStyle(0xff2040, 0.92);
-    }
-    g.generateTexture("fx_jaw", 82, 32);
+    g.fillStyle(0x880814, 0.95);
+    g.fillCircle(7, 8, 5.5);
+    g.fillTriangle(7, 1, 11, 7, 3, 7);
+    g.fillStyle(0xdc1428, 1);
+    g.fillCircle(7, 8.5, 3.6);
+    g.fillStyle(0xff5268, 0.9);
+    g.fillCircle(5.5, 7, 1.3);
+    g.generateTexture("fx_blood_drop", 14, 15);
+
+    // Blood ground splatter decal
+    g.clear();
+    g.fillStyle(0x6b040e, 0.88);
+    g.fillEllipse(22, 8, 34, 8);
+    g.fillEllipse(10, 7, 12, 5);
+    g.fillEllipse(35, 9, 10, 4.5);
+    g.fillStyle(0xa80c1c, 0.82);
+    g.fillEllipse(21, 7.5, 22, 5);
+    g.fillCircle(5, 8, 2.2);
+    g.fillCircle(41, 7, 1.8);
+    g.generateTexture("fx_blood_decal", 46, 14);
+
+    // Sparse drifting spore / seed / ember speck for flora breeze
+    g.clear();
+    g.fillStyle(0xffffff, 0.45);
+    g.fillCircle(5, 5, 4.2);
+    g.fillStyle(0xffffff, 0.95);
+    g.fillCircle(5, 5, 2);
+    g.generateTexture("fx_spore", 10, 10);
 
     // Grab claw ring
     g.clear();
@@ -714,6 +735,418 @@ export class BootScene extends Phaser.Scene {
       crystal(22, 38, 12, 32, "#e0407a");
       ctx.fillStyle = "rgba(255,210,230,0.85)";
       ctx.beginPath(); ctx.moveTo(22, 9); ctx.lineTo(24.5, 20); ctx.lineTo(22, 26); ctx.lineTo(20.5, 19); ctx.closePath(); ctx.fill();
+    });
+  }
+
+
+  createWorldPlatformTextures() {
+    const mk = (key, w, h, draw) => {
+      if (this.textures.exists(key)) this.textures.remove(key);
+      const tex = this.textures.createCanvas(key, w, h);
+      const ctx = tex.getContext();
+      draw(ctx, w, h);
+      tex.refresh();
+    };
+
+    // ACT I: Red-Sun Wasteland — jagged volcanic basalt rock outcrops & rune-lit rock movers
+    const drawAct1Ledge = (ctx, w, h, isMover) => {
+      ctx.fillStyle = "#1c0f12";
+      ctx.beginPath();
+      ctx.moveTo(4, 6);
+      ctx.lineTo(w - 4, 6);
+      ctx.lineTo(w - 2, 18);
+      ctx.lineTo(w - 14, 34);
+      ctx.lineTo(w * 0.72, h - 4);
+      ctx.lineTo(w * 0.54, h - 10);
+      ctx.lineTo(w * 0.34, h - 3);
+      ctx.lineTo(18, 35);
+      ctx.lineTo(2, 18);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = "#321a1e";
+      ctx.beginPath();
+      ctx.moveTo(8, 10); ctx.lineTo(w - 8, 10); ctx.lineTo(w - 16, 26); ctx.lineTo(16, 26);
+      ctx.closePath(); ctx.fill();
+
+      const topGrad = ctx.createLinearGradient(0, 0, 0, 14);
+      topGrad.addColorStop(0, "#8f3f3a");
+      topGrad.addColorStop(0.5, "#5c2426");
+      topGrad.addColorStop(1, "#2f1518");
+      ctx.fillStyle = topGrad;
+      ctx.beginPath();
+      ctx.moveTo(2, 5); ctx.lineTo(22, 1); ctx.lineTo(w * 0.42, 3);
+      ctx.lineTo(w * 0.68, 1); ctx.lineTo(w - 18, 3); ctx.lineTo(w - 2, 6);
+      ctx.lineTo(w - 4, 14); ctx.lineTo(4, 14);
+      ctx.closePath(); ctx.fill();
+
+      ctx.strokeStyle = "rgba(255, 165, 130, 0.55)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(6, 4); ctx.lineTo(w * 0.42, 3); ctx.lineTo(w - 6, 4.5);
+      ctx.stroke();
+
+      ctx.strokeStyle = "#0e0608";
+      ctx.lineWidth = 2;
+      for (const rx of [0.22, 0.48, 0.74]) {
+        ctx.beginPath();
+        ctx.moveTo(w * rx, 9);
+        ctx.lineTo(w * rx - 6, 22);
+        ctx.lineTo(w * rx + 4, 34);
+        ctx.stroke();
+      }
+
+      if (isMover) {
+        const glow = ctx.createRadialGradient(w / 2, h - 10, 4, w / 2, h - 10, w * 0.42);
+        glow.addColorStop(0, "rgba(255, 108, 44, 0.85)");
+        glow.addColorStop(0.55, "rgba(220, 38, 48, 0.35)");
+        glow.addColorStop(1, "rgba(220, 38, 48, 0)");
+        ctx.fillStyle = glow;
+        ctx.fillRect(10, 22, w - 20, h - 22);
+        ctx.strokeStyle = "#ff8547";
+        ctx.lineWidth = 2;
+        for (let i = 0; i < 4; i++) {
+          const rx = w * (0.2 + i * 0.2);
+          ctx.beginPath();
+          ctx.moveTo(rx, 18); ctx.lineTo(rx - 5, 25); ctx.lineTo(rx, 31); ctx.lineTo(rx + 5, 25); ctx.closePath();
+          ctx.stroke();
+        }
+      }
+    };
+
+    // ACT II: Blood Caves — cave rock shelves with glowing crystal & fungus + stalactite undersides
+    const drawAct2Ledge = (ctx, w, h, isMover) => {
+      ctx.fillStyle = "#140b16";
+      ctx.beginPath();
+      ctx.moveTo(4, 6); ctx.lineTo(w - 4, 6); ctx.lineTo(w - 6, 24);
+      const teeth = isMover ? 5 : 7;
+      for (let i = teeth; i >= 0; i--) {
+        const tx = 10 + ((w - 20) * i) / teeth;
+        const tip = (i % 2 === 1) ? h - 2 : 28;
+        ctx.lineTo(tx, tip);
+      }
+      ctx.lineTo(6, 24);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = "#28162c";
+      ctx.fillRect(8, 9, w - 16, 15);
+
+      const topGrad = ctx.createLinearGradient(0, 0, 0, 13);
+      topGrad.addColorStop(0, "#4c385c");
+      topGrad.addColorStop(0.55, "#2b1c36");
+      topGrad.addColorStop(1, "#180d20");
+      ctx.fillStyle = topGrad;
+      ctx.beginPath();
+      ctx.roundRect(2, 2, w - 4, 12, 4);
+      ctx.fill();
+
+      const crystal = (cx, cy, cw, ch, col, hi) => {
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - ch); ctx.lineTo(cx + cw / 2, cy - ch * 0.35);
+        ctx.lineTo(cx + cw * 0.35, cy); ctx.lineTo(cx - cw * 0.35, cy);
+        ctx.lineTo(cx - cw / 2, cy - ch * 0.35); ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = hi;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - ch + 2); ctx.lineTo(cx + cw * 0.2, cy - ch * 0.35); ctx.lineTo(cx, cy - 2); ctx.closePath();
+        ctx.fill();
+      };
+      crystal(24, 14, 10, 13, "#27b8b0", "#9cf8f0");
+      crystal(33, 14, 7, 9, "#c42b64", "#ff94be");
+      crystal(w - 28, 14, 11, 14, "#27b8b0", "#9cf8f0");
+
+      ctx.strokeStyle = "rgba(110, 235, 225, 0.5)";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.moveTo(8, 3.5); ctx.lineTo(w - 8, 3.5); ctx.stroke();
+
+      if (isMover) {
+        const glow = ctx.createRadialGradient(w / 2, h - 10, 4, w / 2, h - 10, w * 0.46);
+        glow.addColorStop(0, "rgba(76, 240, 225, 0.85)");
+        glow.addColorStop(0.55, "rgba(180, 48, 120, 0.35)");
+        glow.addColorStop(1, "rgba(76, 240, 225, 0)");
+        ctx.fillStyle = glow;
+        ctx.fillRect(8, 18, w - 16, h - 18);
+        for (const frac of [0.22, 0.5, 0.78]) {
+          ctx.fillStyle = "#48e5d8";
+          ctx.beginPath();
+          ctx.moveTo(w * frac - 9, 24);
+          ctx.lineTo(w * frac + 9, 24);
+          ctx.lineTo(w * frac, h - 2);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+    };
+
+    // ACT III: Gothic Alien City — carved stone balconies, iron brackets & elevator cage movers
+    const drawAct3Ledge = (ctx, w, h, isMover) => {
+      ctx.fillStyle = "#161822";
+      ctx.fillRect(4, 5, w - 8, 25);
+      ctx.fillStyle = "#2b3040";
+      ctx.fillRect(2, 2, w - 4, 11);
+
+      ctx.fillStyle = "#6c768f";
+      ctx.fillRect(2, 2, w - 4, 3);
+
+      const arches = Math.max(3, Math.floor((w - 24) / 34));
+      const step = (w - 24) / arches;
+      ctx.strokeStyle = "#4e566e";
+      ctx.lineWidth = 1.8;
+      for (let i = 0; i < arches; i++) {
+        const ax = 12 + i * step;
+        const aw = step - 6;
+        ctx.fillStyle = "#0e1017";
+        ctx.beginPath();
+        ctx.moveTo(ax, 28);
+        ctx.lineTo(ax, 18);
+        ctx.quadraticCurveTo(ax + aw / 2, 11, ax + aw, 18);
+        ctx.lineTo(ax + aw, 28);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = "#202430";
+      ctx.beginPath();
+      ctx.moveTo(8, 30); ctx.lineTo(36, 30); ctx.lineTo(22, h - 3); ctx.lineTo(10, h - 3); ctx.closePath(); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(w - 8, 30); ctx.lineTo(w - 36, 30); ctx.lineTo(w - 22, h - 3); ctx.lineTo(w - 10, h - 3); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#8a94ad";
+      for (const rx of [14, 26, w - 26, w - 14]) {
+        ctx.beginPath(); ctx.arc(rx, 35, 2, 0, Math.PI * 2); ctx.fill();
+      }
+
+      if (isMover) {
+        ctx.strokeStyle = "#8a95ad";
+        ctx.lineWidth = 3;
+        ctx.strokeRect(4, 4, w - 8, 28);
+        ctx.fillStyle = "#ff4d5e";
+        ctx.beginPath(); ctx.arc(w / 2, 36, 6, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#ffd6a0";
+        ctx.beginPath(); ctx.arc(w / 2, 36, 2.8, 0, Math.PI * 2); ctx.fill();
+      }
+    };
+
+    // ACT IV: Palace of the Dark Crown — obsidian & marble ledges with gold trim & chained royal dais
+    const drawAct4Ledge = (ctx, w, h, isMover) => {
+      const bodyGrad = ctx.createLinearGradient(0, 4, 0, 34);
+      bodyGrad.addColorStop(0, "#2c111c");
+      bodyGrad.addColorStop(0.5, "#190810");
+      bodyGrad.addColorStop(1, "#0d0408");
+      ctx.fillStyle = bodyGrad;
+      ctx.beginPath();
+      ctx.moveTo(2, 4); ctx.lineTo(w - 2, 4); ctx.lineTo(w - 8, 32);
+      ctx.lineTo(w - 22, h - 4); ctx.lineTo(22, h - 4); ctx.lineTo(8, 32);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = "rgba(180, 30, 60, 0.45)";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(26, 10); ctx.lineTo(52, 24); ctx.lineTo(74, 18);
+      ctx.moveTo(w - 30, 12); ctx.lineTo(w - 64, 26);
+      ctx.stroke();
+
+      ctx.fillStyle = "#7a1228";
+      ctx.fillRect(4, 2, w - 8, 6);
+
+      ctx.fillStyle = "#e6b84c";
+      ctx.fillRect(2, 2, w - 4, 2.5);
+      ctx.fillRect(6, 9, w - 12, 2);
+      ctx.fillRect(14, 30, w - 28, 2.2);
+
+      ctx.fillStyle = "#ffd978";
+      for (let x = 22; x < w - 18; x += 28) {
+        ctx.beginPath();
+        ctx.moveTo(x, 14); ctx.lineTo(x + 5, 20); ctx.lineTo(x, 26); ctx.lineTo(x - 5, 20);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      if (isMover) {
+        ctx.strokeStyle = "#f2c65c";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(16, 20, 6, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(w - 16, 20, 6, 0, Math.PI * 2); ctx.stroke();
+        const glow = ctx.createRadialGradient(w / 2, h - 6, 3, w / 2, h - 6, w * 0.4);
+        glow.addColorStop(0, "rgba(255, 195, 75, 0.7)");
+        glow.addColorStop(0.6, "rgba(220, 32, 72, 0.3)");
+        glow.addColorStop(1, "rgba(220, 32, 72, 0)");
+        ctx.fillStyle = glow;
+        ctx.fillRect(10, 26, w - 20, h - 26);
+      }
+    };
+
+    const drawers = { 1: drawAct1Ledge, 2: drawAct2Ledge, 3: drawAct3Ledge, 4: drawAct4Ledge };
+    for (let act = 1; act <= 4; act++) {
+      const fn = drawers[act];
+      mk(`ledge_act${act}`, 220, 48, (ctx, w, h) => fn(ctx, w, h, false));
+      mk(`ledge_step_act${act}`, 180, 48, (ctx, w, h) => fn(ctx, w, h, false));
+      mk(`mover_act${act}`, 220, 50, (ctx, w, h) => fn(ctx, w, h, true));
+    }
+  }
+
+  createAlienPlantTextures() {
+    const mk = (key, w, h, draw) => {
+      if (this.textures.exists(key)) this.textures.remove(key);
+      const tex = this.textures.createCanvas(key, w, h);
+      const ctx = tex.getContext();
+      draw(ctx, w, h);
+      tex.refresh();
+    };
+
+    const frond = (ctx, x0, y0, cx, cy, x1, y1, wBase, col, hi) => {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.moveTo(x0 - wBase / 2, y0);
+      ctx.quadraticCurveTo(cx - wBase * 0.35, cy, x1, y1);
+      ctx.quadraticCurveTo(cx + wBase * 0.35, cy, x0 + wBase / 2, y0);
+      ctx.closePath();
+      ctx.fill();
+      if (hi) {
+        ctx.strokeStyle = hi;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0 - 2);
+        ctx.quadraticCurveTo(cx, cy, x1, y1);
+        ctx.stroke();
+      }
+    };
+
+    // ACT I: Red-Sun Wasteland — thorny bulbs, spiky succulents, dead curled tendrils
+    mk("plant_act1_0", 64, 64, (ctx) => {
+      frond(ctx, 32, 62, 16, 44, 10, 22, 8, "#3a1b1e", "#7a3034");
+      frond(ctx, 32, 62, 48, 44, 54, 24, 8, "#3a1b1e", "#7a3034");
+      ctx.fillStyle = "#5c1a24";
+      ctx.beginPath(); ctx.ellipse(32, 44, 14, 18, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#a82436";
+      ctx.beginPath(); ctx.ellipse(30, 41, 8, 12, -0.1, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#ff6852";
+      ctx.beginPath(); ctx.arc(32, 32, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#1c0a0d";
+      for (const [tx, ty, dx, dy] of [[20,38,-8,-5],[44,38,8,-5],[24,28,-6,-7],[40,28,6,-7]]) {
+        ctx.beginPath(); ctx.moveTo(tx, ty - 2); ctx.lineTo(tx + dx, ty + dy); ctx.lineTo(tx, ty + 3); ctx.closePath(); ctx.fill();
+      }
+    });
+    mk("plant_act1_1", 64, 64, (ctx) => {
+      frond(ctx, 32, 62, 14, 46, 6, 32, 11, "#2a2b20", "#6c5238");
+      frond(ctx, 32, 62, 50, 46, 58, 30, 11, "#2a2b20", "#6c5238");
+      frond(ctx, 32, 62, 20, 34, 15, 16, 12, "#3b3828", "#9e4d3a");
+      frond(ctx, 32, 62, 44, 34, 49, 14, 12, "#3b3828", "#9e4d3a");
+      frond(ctx, 32, 62, 32, 28, 32, 8, 13, "#4c422c", "#d65a40");
+    });
+    mk("plant_act1_2", 64, 64, (ctx) => {
+      ctx.strokeStyle = "#3a1e20";
+      ctx.lineWidth = 4;
+      ctx.lineCap = "round";
+      for (const [cx, cy, ex, ey] of [[18,36,12,16],[44,34,50,14],[28,28,36,10]]) {
+        ctx.beginPath(); ctx.moveTo(32, 62); ctx.quadraticCurveTo(cx, cy, ex, ey); ctx.stroke();
+        ctx.strokeStyle = "#8a3638"; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(32, 60); ctx.quadraticCurveTo(cx, cy, ex, ey); ctx.stroke();
+        ctx.strokeStyle = "#3a1e20"; ctx.lineWidth = 4;
+      }
+      ctx.fillStyle = "#c94238";
+      for (const [ax, ay, ar] of [[12,16,2.8],[50,14,2.5],[36,10,3]]) { ctx.beginPath(); ctx.arc(ax, ay, ar, 0, Math.PI * 2); ctx.fill(); }
+    });
+
+    // ACT II: Blood Caves — glowing fungus, cave tentacle ferns, crystal sprouts
+    mk("plant_act2_0", 64, 64, (ctx) => {
+      const cap = (x, y, rw, rh, col, glow) => {
+        ctx.fillStyle = "#7a8896";
+        ctx.fillRect(x - 2.5, y, 5, 62 - y);
+        ctx.fillStyle = col;
+        ctx.beginPath(); ctx.ellipse(x, y, rw, rh, 0, Math.PI, 0); ctx.fill();
+        ctx.fillStyle = glow;
+        ctx.beginPath(); ctx.arc(x - rw * 0.3, y - rh * 0.35, 2.2, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.arc(x + rw * 0.25, y - rh * 0.25, 1.8, 0, Math.PI * 2); ctx.fill();
+      };
+      cap(18, 40, 11, 9, "#24a8a4", "#b4fff8");
+      cap(46, 42, 10, 8, "#a82868", "#ffb4d8");
+      cap(32, 26, 15, 12, "#32d4c8", "#d8fffc");
+    });
+    mk("plant_act2_1", 64, 64, (ctx) => {
+      frond(ctx, 32, 62, 12, 42, 8, 18, 9, "#1c3c44", "#54e8d8");
+      frond(ctx, 32, 62, 52, 40, 56, 16, 9, "#1c3c44", "#54e8d8");
+      frond(ctx, 32, 62, 24, 30, 20, 8, 10, "#26525c", "#8cf8f0");
+      frond(ctx, 32, 62, 40, 32, 44, 10, 10, "#26525c", "#8cf8f0");
+      ctx.fillStyle = "#ff5a96";
+      for (const [ax, ay, ar] of [[8,18,3],[56,16,3],[20,8,2.8]]) { ctx.beginPath(); ctx.arc(ax, ay, ar, 0, Math.PI * 2); ctx.fill(); }
+    });
+    mk("plant_act2_2", 64, 64, (ctx) => {
+      ctx.fillStyle = "#182c32";
+      ctx.beginPath(); ctx.ellipse(32, 59, 20, 6, 0, 0, Math.PI * 2); ctx.fill();
+      const shard = (x, h, w, col, hi) => {
+        ctx.fillStyle = col;
+        ctx.beginPath(); ctx.moveTo(x, 60 - h); ctx.lineTo(x + w, 60 - h * 0.4); ctx.lineTo(x + w * 0.7, 60); ctx.lineTo(x - w * 0.7, 60); ctx.lineTo(x - w, 60 - h * 0.4); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = hi;
+        ctx.beginPath(); ctx.moveTo(x, 60 - h + 3); ctx.lineTo(x + w * 0.35, 60 - h * 0.4); ctx.lineTo(x, 58); ctx.closePath(); ctx.fill();
+      };
+      shard(20, 30, 7, "#2898a8", "#9ef8ff");
+      shard(44, 28, 7, "#9c2860", "#ffa8d0");
+      shard(32, 48, 9, "#32c8c8", "#d8ffff");
+    });
+
+    // ACT III: Gothic Alien City — gothic vines, pod plants, barbed iron-ivy
+    mk("plant_act3_0", 64, 64, (ctx) => {
+      frond(ctx, 32, 62, 14, 42, 10, 16, 8, "#22182c", "#74548a");
+      frond(ctx, 32, 62, 50, 42, 54, 18, 8, "#22182c", "#74548a");
+      frond(ctx, 32, 62, 28, 30, 34, 8, 9, "#30203e", "#9e68b4");
+      ctx.fillStyle = "#c82848";
+      for (const [x, y] of [[15,32],[48,34],[30,22],[22,44]]) {
+        ctx.beginPath(); ctx.arc(x, y, 2.8, 0, Math.PI * 2); ctx.fill();
+      }
+    });
+    mk("plant_act3_1", 64, 64, (ctx) => {
+      frond(ctx, 32, 62, 22, 42, 18, 20, 6, "#1e1a28", "#5c5070");
+      frond(ctx, 32, 62, 42, 42, 46, 22, 6, "#1e1a28", "#5c5070");
+      const pod = (x, y, r) => {
+        ctx.fillStyle = "#3a1632";
+        ctx.beginPath(); ctx.ellipse(x, y, r * 0.72, r, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#ff4468";
+        ctx.fillRect(x - 1.5, y - r * 0.45, 3, r * 0.9);
+      };
+      pod(18, 26, 9);
+      pod(46, 28, 8);
+      pod(32, 20, 11);
+    });
+    mk("plant_act3_2", 64, 64, (ctx) => {
+      frond(ctx, 32, 62, 12, 48, 6, 28, 10, "#1c222e", "#5a6882");
+      frond(ctx, 32, 62, 52, 48, 58, 26, 10, "#1c222e", "#5a6882");
+      frond(ctx, 32, 62, 24, 34, 18, 12, 10, "#283042", "#8896b4");
+      frond(ctx, 32, 62, 40, 34, 46, 14, 10, "#283042", "#8896b4");
+    });
+
+    // ACT IV: Palace of the Dark Crown — dark ornamental blooms, thorned crimson plants, gilded ferns
+    mk("plant_act4_0", 64, 64, (ctx) => {
+      frond(ctx, 32, 62, 18, 46, 12, 30, 8, "#260c16", "#8c243c");
+      frond(ctx, 32, 62, 46, 46, 52, 30, 8, "#260c16", "#8c243c");
+      ctx.strokeStyle = "#3a1020"; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(32, 62); ctx.lineTo(32, 26); ctx.stroke();
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI * 2 * i) / 6;
+        ctx.fillStyle = i % 2 === 0 ? "#a81434" : "#6e0a20";
+        ctx.beginPath();
+        ctx.ellipse(32 + Math.cos(a) * 9, 24 + Math.sin(a) * 8, 8, 4.5, a, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = "#ffd166";
+      ctx.beginPath(); ctx.arc(32, 24, 4.2, 0, Math.PI * 2); ctx.fill();
+    });
+    mk("plant_act4_1", 64, 64, (ctx) => {
+      frond(ctx, 32, 62, 14, 42, 8, 20, 8, "#240914", "#b81c3e");
+      frond(ctx, 32, 62, 50, 42, 56, 20, 8, "#240914", "#b81c3e");
+      frond(ctx, 32, 62, 26, 30, 24, 10, 9, "#3c0e20", "#e62e50");
+      frond(ctx, 32, 62, 38, 30, 40, 12, 9, "#3c0e20", "#e62e50");
+      ctx.fillStyle = "#ff385c";
+      for (const [ax, ay, ar] of [[24,12,4],[40,14,3.6],[10,22,3.2]]) { ctx.beginPath(); ctx.arc(ax, ay, ar, 0, Math.PI * 2); ctx.fill(); }
+    });
+    mk("plant_act4_2", 64, 64, (ctx) => {
+      frond(ctx, 32, 62, 14, 44, 6, 24, 10, "#1c0a14", "#e0b44c");
+      frond(ctx, 32, 62, 50, 44, 58, 24, 10, "#1c0a14", "#e0b44c");
+      frond(ctx, 32, 62, 24, 32, 18, 10, 10, "#2c0e1c", "#f5ce6c");
+      frond(ctx, 32, 62, 40, 32, 46, 10, 10, "#2c0e1c", "#f5ce6c");
+      frond(ctx, 32, 62, 32, 28, 32, 6, 11, "#3d1224", "#ff4a68");
     });
   }
 

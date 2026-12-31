@@ -94,7 +94,7 @@ export const LEVEL_ROUTES = {
   ] },
   // L3 Obsidian Ridge: long high ridge walk with a split in the ridge.
   3: { signature: "ridge walk", runway: 720, pieces: [
-    [0, 300], [1, 320], [2, 900], ["pit", 150], [2, 760], [1, 300], [2, 640], [1, 320], [0, 420],
+    [0, 300], [1, 320], [2, 900], ["pit", 180], [2, 760], [1, 300], [2, 640], [1, 320], [0, 420],
   ] },
   // L4 Shattered Monoliths: vertical climb, sheer lift cliffs stacked back to back.
   4: { signature: "vertical climb", runway: 740, pieces: [
@@ -102,8 +102,8 @@ export const LEVEL_ROUTES = {
   ] },
   // L5 Bloodplain Gauntlet: long chasm run across the bloodplain.
   5: { signature: "chasm run", runway: 720, pieces: [
-    [0, 420], ["pit", 160], [0, 380], ["pit", 170], [0, 360], [1, 340], [2, 420], ["pit", 160], [2, 420],
-    [1, 300], [0, 380], ["pit", 170], [0, 420], ["pit", 150], [0, 380],
+    [0, 420], ["pit", 175], [0, 380], ["pit", 190], [0, 360], [1, 340], [2, 420], ["pit", 180], [2, 420],
+    [1, 300], [0, 380], ["pit", 195], [0, 420], ["pit", 175], [0, 380],
   ] },
   // L6 Lair of the Leviathan: sunken beast hollows between bone ridges, boss arena.
   6: { signature: "beast hollows", runway: 780, pieces: [
@@ -113,12 +113,12 @@ export const LEVEL_ROUTES = {
   // ACT II: The Blood Caves
   // L7 Descent Under Red Stone: drops off high shelves into deep cave floors.
   7: { signature: "cave descent", runway: 720, pieces: [
-    [0, 300], [1, 280], [2, 520], [0, 620], [1, 300], [2, 560], ["pit", 150], [2, 420], [0, 640], [1, 320], [0, 360],
+    [0, 300], [1, 280], [2, 520], [0, 620], [1, 300], [2, 560], ["pit", 190], [2, 420], [0, 640], [1, 320], [0, 360],
   ] },
   // L8 Crystal Chasm: crystal-lit chasms between high cave shelves.
   8: { signature: "crystal chasms", runway: 740, pieces: [
-    [0, 320], [1, 300], [2, 460], ["pit", 170], [2, 440], ["pit", 160], [2, 460], [1, 300], [0, 420],
-    ["pit", 160], [0, 400], [1, 320], [2, 420], ["pit", 150], [2, 380], [1, 280], [0, 300],
+    [0, 320], [1, 300], [2, 460], ["pit", 205], [2, 440], ["pit", 195], [2, 460], [1, 300], [0, 420],
+    ["pit", 200], [0, 400], [1, 320], [2, 420], ["pit", 185], [2, 380], [1, 280], [0, 300],
   ] },
   // L9 The Whispering Vaults: vault chambers, alternating mid galleries and low halls.
   9: { signature: "vault chambers", runway: 800, pieces: [
@@ -130,12 +130,12 @@ export const LEVEL_ROUTES = {
   ] },
   // L11 Abyssal Crossing: moving-platform gauntlet over the abyss.
   11: { signature: "abyss gauntlet", runway: 720, pieces: [
-    [0, 360], ["pit", 180], [0, 320], ["pit", 180], [0, 340], [1, 300], [2, 380], ["pit", 180], [2, 340],
-    ["pit", 170], [2, 360], [1, 280], [0, 320], ["pit", 180], [0, 340], ["pit", 170], [0, 320], [1, 300], [0, 300],
+    [0, 360], ["pit", 215], [0, 320], ["pit", 205], [0, 340], [1, 300], [2, 380], ["pit", 220], [2, 340],
+    ["pit", 195], [2, 360], [1, 280], [0, 320], ["pit", 210], [0, 340], ["pit", 200], [0, 320], [1, 300], [0, 300],
   ] },
   // L12 Heart of the Abyss: sinkhole rings stepping down toward the Maw.
   12: { signature: "sinkhole rings", runway: 760, pieces: [
-    [0, 300], [2, 300], [1, 260], [0, 300], [2, 320], [1, 260], [0, 340], ["pit", 160], [0, 320], [2, 300], [1, 260], [0, 400],
+    [0, 300], [2, 300], [1, 260], [0, 300], [2, 320], [1, 260], [0, 340], ["pit", 200], [0, 320], [2, 300], [1, 260], [0, 400],
   ] },
 
   // ACT III: Gothic Alien City
@@ -145,7 +145,7 @@ export const LEVEL_ROUTES = {
   ] },
   // L14 Spire Districts: rooftop climb up and across the spires.
   14: { signature: "spire climb", runway: 720, pieces: [
-    [0, 320], [1, 300], [2, 420], [1, 280], [2, 460], ["pit", 160], [2, 420], [0, 360], [1, 300], [2, 520],
+    [0, 320], [1, 300], [2, 420], [1, 280], [2, 460], ["pit", 215], [2, 420], [0, 360], [1, 300], [2, 520],
     [1, 280], [2, 400], [0, 380], [1, 300], [0, 760],
   ] },
   // L15 Cathedral of Tentacles: long nave floors under high choir galleries.
@@ -154,36 +154,36 @@ export const LEVEL_ROUTES = {
   ] },
   // L16 Crimson Viaducts: bridge run along the crimson aqueducts.
   16: { signature: "viaduct bridges", runway: 740, pieces: [
-    [0, 340], [1, 320], [2, 400], ["pit", 180], [2, 360], ["pit", 180], [2, 380], ["pit", 170], [2, 360],
-    [1, 300], [0, 360], ["pit", 170], [0, 340], [1, 320], [2, 380], ["pit", 160], [2, 360], [1, 300], [0, 320],
+    [0, 340], [1, 320], [2, 400], ["pit", 230], [2, 360], ["pit", 220], [2, 380], ["pit", 240], [2, 360],
+    [1, 300], [0, 360], ["pit", 215], [0, 340], [1, 320], [2, 380], ["pit", 225], [2, 360], [1, 300], [0, 320],
   ] },
   // L17 Citadel War-Walk: rooftop chase across the citadel walls.
   17: { signature: "rooftop chase", runway: 720, pieces: [
-    [0, 280], [1, 280], [2, 1200], [1, 300], [2, 1100], ["pit", 160], [2, 700], [1, 300], [0, 420], [1, 320], [0, 300],
+    [0, 280], [1, 280], [2, 1200], [1, 300], [2, 1100], ["pit", 235], [2, 700], [1, 300], [0, 420], [1, 320], [0, 300],
   ] },
   // L18 The General's Bastion: fortified bastion tiers before Vexor.
   18: { signature: "bastion tiers", runway: 760, pieces: [
-    [0, 420], [1, 460], [2, 520], [1, 420], [0, 460], ["pit", 160], [0, 420], [1, 400], [2, 460], [0, 420],
+    [0, 420], [1, 460], [2, 520], [1, 420], [0, 460], ["pit", 225], [0, 420], [1, 400], [2, 460], [0, 420],
   ] },
 
   // ACT IV: Palace of the Dark Crown
   // L19 Hall of Obsidian Blades: long palace hall with blade-lined mid dais.
   19: { signature: "palace hall", runway: 820, pieces: [
-    [0, 1500], [1, 420], [2, 520], [1, 380], [0, 1700], ["pit", 160], [0, 1500],
+    [0, 1500], [1, 420], [2, 520], [1, 380], [0, 1700], ["pit", 230], [0, 1500],
   ] },
   // L20 Gallery of the Eclipse: gallery balconies stepping up and down.
   20: { signature: "eclipse gallery", runway: 740, pieces: [
-    [0, 320], [1, 520], [2, 560], [1, 480], [0, 420], [1, 540], [2, 620], ["pit", 160], [2, 460], [1, 500],
+    [0, 320], [1, 520], [2, 560], [1, 480], [0, 420], [1, 540], [2, 620], ["pit", 240], [2, 460], [1, 500],
     [0, 380], [1, 460], [2, 420], [1, 360], [0, 340],
   ] },
   // L21 Sanctum of the Princess: mirror sanctum terraces before Nyxara.
   21: { signature: "mirror terraces", runway: 780, pieces: [
-    [0, 360], [2, 440], [1, 340], [2, 420], [0, 520], [1, 380], [2, 460], ["pit", 150], [2, 380], [1, 320], [0, 420],
+    [0, 360], [2, 440], [1, 340], [2, 420], [0, 520], [1, 380], [2, 460], ["pit", 235], [2, 380], [1, 320], [0, 420],
   ] },
   // L22 Royal Bloodways: blood channels cutting through the palace.
   22: { signature: "blood channels", runway: 740, pieces: [
-    [0, 380], ["pit", 180], [0, 340], [1, 320], [2, 380], ["pit", 170], [2, 340], [1, 300], [0, 360], ["pit", 180],
-    [0, 340], ["pit", 170], [0, 360], [1, 320], [2, 400], ["pit", 170], [2, 360], [0, 420], [1, 300], [0, 320],
+    [0, 380], ["pit", 255], [0, 340], [1, 320], [2, 380], ["pit", 240], [2, 340], [1, 300], [0, 360], ["pit", 265],
+    [0, 340], ["pit", 245], [0, 360], [1, 320], [2, 400], ["pit", 250], [2, 360], [0, 420], [1, 300], [0, 320],
   ] },
   // L23 Chamber of the Queen: royal dais steps before Malveth.
   23: { signature: "royal dais", runway: 800, pieces: [
@@ -191,12 +191,12 @@ export const LEVEL_ROUTES = {
   ] },
   // L24 Ascent to the Dark Crown: lift shafts climbing sheer palace cliffs.
   24: { signature: "crown ascent", runway: 720, pieces: [
-    [0, 420], [2, 460], [1, 300], [0, 400], [2, 520], ["pit", 160], [2, 380], [0, 440], [2, 500], [1, 320],
+    [0, 420], [2, 460], [1, 300], [0, 400], [2, 520], ["pit", 250], [2, 380], [0, 440], [2, 500], [1, 320],
     [0, 420], [2, 520], [0, 460], [1, 320], [0, 340],
   ] },
   // L25 Throne of King Kthar: throne approach, grand stairs and the last hall.
   25: { signature: "throne approach", runway: 760, pieces: [
-    [0, 380], [1, 340], [2, 520], [1, 320], [0, 900], ["pit", 170], [0, 820], [1, 360], [2, 760], [0, 420],
+    [0, 380], [1, 340], [2, 520], [1, 320], [0, 900], ["pit", 260], [0, 820], [1, 360], [2, 760], [0, 420],
   ] },
 };
 
@@ -446,7 +446,7 @@ export function buildLevelData(id) {
     const a = groundSegments[i];
     const b = groundSegments[i + 1];
     const gap = b.x - (a.x + a.w);
-    if (gap > 210) {
+    if (gap > 280) {
       groundSegments.splice(i + 1, 0, seg(a.x + a.w, gap, 0));
     }
   }
@@ -515,217 +515,109 @@ export function buildLevelData(id) {
     cliffs.push({ x: wallX, lower: a.top > b.top ? a : b, upper: a.top > b.top ? b : a, rising: b.tier > a.tier });
   }
 
-  let movingWanted = spec.moving;
-
-  // Chasm bridges: horizontal movers level with both rims, kept inside the gap.
-  for (const pit of pits) {
-    if (movingWanted <= 0) break;
-    if (pit.w < 100) continue; // short gaps are a clean jump, no bridge slab
-    if (Math.abs(pit.leftTop - pit.rightTop) > 4) continue;
-    const rim = pit.leftTop;
-    const w = Math.max(96, Math.min(148, Math.floor(pit.w - 36)));
-    const room = (pit.w - w) / 2 - 8;
-    const dx = Math.max(6, Math.min(28, Math.floor(room)));
-    const cx = (pit.l + pit.r) / 2;
-    const cand = {
-      x: cx,
-      y: rim + MOVER_HALF,
-      w,
-      dx,
-      dy: 0,
-      speed: 0.7 + rand() * 0.25,
-      phase: rand() * Math.PI * 2,
-      bridge: true,
-      role: "bridge",
-    };
-    movingPlatforms.push(cand);
-    movingWanted--;
-  }
-
-  // If a wide chasm still has no bridge and the quota is used up, add stepping stones across it.
-  for (const pit of pits) {
-    if (pit.w < 150) continue;
-    const bridged = movingPlatforms.some((m) => m.role === "bridge" && m.x > pit.l && m.x < pit.r);
-    if (bridged) continue;
-    const rim = Math.min(pit.leftTop, pit.rightTop);
-    const w = 110;
-    const top = rim - 100;
-    const x = pit.l + pit.w / 2 - w / 2;
-    platforms.push({ x, y: top + 13, w, tier: "step", top, role: "step" });
-  }
-
-  const reserved = []; // x ranges that already host a set piece
-  function rangeFree(l, r, pad = 80) {
+  // Platforming set pieces:
+  // - NEVER cover holes/chasms with static ledges, stepping stones, or moving platforms.
+  //   Every hole is cleared by Zaryn's run-jump alone.
+  // - Only place purposeful platforms: vertical lifts beside sheer rising cliffs,
+  //   wall-anchored climb steps where needed, and at most one anchored vantage ledge
+  //   on very long open combat stretches.
+  const reserved = []; // x ranges that already host a set piece or hole
+  function rangeFree(l, r, pad = 60) {
     return !reserved.some((z) => l < z.r + pad && r > z.l - pad);
   }
   function reserve(l, r) { reserved.push({ l, r }); }
-  for (const m of movingPlatforms) reserve(m.x - m.w / 2 - m.dx, m.x + m.w / 2 + m.dx);
-  for (const pit of pits) reserve(pit.l - 40, pit.r + 40);
+  function overlapsPit(l, r, pad = 28) {
+    return pits.some((pit) => l < pit.r + pad && r > pit.l - pad);
+  }
+  for (const pit of pits) reserve(pit.l - 48, pit.r + 48);
 
-  // Vertical lifts beside sheer rising cliffs (~224px): slab rests at the lower floor and rises to the upper rim.
-  const liftCliffs = cliffs.filter((c) => c.rising && (c.lower.top - c.upper.top) >= 200 && c.lower.w >= 300 && c.upper.w >= 220);
-  const liftBudget = Math.max(0, movingWanted - (movingWanted >= 2 ? 1 : 0));
-  let liftsPlaced = 0;
-  for (const c of liftCliffs) {
-    if (movingWanted <= 0 || liftsPlaced >= liftBudget) break;
-    const w = 128;
-    const gap = 48;
+  // 1. Vertical lifts beside sheer rising cliffs (~224px):
+  //    Slab starts with its bottom resting on the lower floor and rises flush with the upper rim.
+  const sheerRising = cliffs.filter((c) => c.rising && (c.lower.top - c.upper.top) >= 200);
+  const usedLiftCliffs = new Set();
+  for (const c of sheerRising) {
+    if (c.lower.w < 260 || c.upper.w < 200) continue;
+    const w = 132;
+    const gap = 22; // flush beside cliff face
     const right = c.x - gap;
     const left = right - w;
-    if (left < c.lower.x + 70) continue;
-    if (!rangeFree(left, right, 60)) continue;
-    const lowTop = c.lower.top - SLAB; // slab bottom rests on the lower floor so Zaryn steps on
-    const highTop = c.upper.top; // level with the upper rim so Zaryn steps off
+    if (left < c.lower.x + 56) continue;
+    if (overlapsPit(left, right, 36)) continue;
+    if (!rangeFree(left, right, 48)) continue;
+    const lowTop = c.lower.top - SLAB;
+    const highTop = c.upper.top;
     const midTop = (lowTop + highTop) / 2;
     const dy = Math.abs(lowTop - highTop) / 2;
-    const cand = {
+    movingPlatforms.push({
       x: (left + right) / 2,
       y: midTop + MOVER_HALF,
       w,
       dx: 0,
       dy,
-      speed: 0.65 + rand() * 0.2,
+      speed: 0.68 + rand() * 0.16,
       phase: rand() * Math.PI * 2,
       role: "lift",
       lowTop,
       highTop,
-    };
-    movingPlatforms.push(cand);
-    reserve(left - 20, c.x + 30);
-    movingWanted--;
-    liftsPlaced++;
-  }
-
-  // High-road stretches: linked ledges high above a combat floor, reconnecting to the next plateau.
-  const highRoadHosts = [];
-  for (const s of mergedGround) {
-    const left = Math.max(s.x, 860);
-    const right = Math.min(s.x + s.w, playEnd - 48);
-    if (right - left < 360) continue;
-    highRoadHosts.push({ ...s, x: left, w: right - left, top: s.top });
-  }
-
-  function placeHighRoad(s, useMover) {
-    const floor = s.top;
-    const top = floor - (UNDER + SLAB); // underside clearance = UNDER
-    const ledgeW = 120;
-    const gap = 124;
-    let count = 3;
-    let total = count * ledgeW + (count - 1) * gap;
-    if (total > s.w - 180) {
-      count = 2;
-      total = count * ledgeW + (count - 1) * gap;
-    }
-    if (total > s.w - 90) return false;
-    let x0 = s.x + (s.w - total) / 2;
-    // Keep the chain off cliff faces at either end of the host segment.
-    const margin = 56;
-    if (x0 < s.x + margin) x0 = s.x + margin;
-    if (x0 + total > s.x + s.w - margin) x0 = s.x + s.w - margin - total;
-    if (x0 < s.x + 40) return false;
-    if (!rangeFree(x0, x0 + total, 12)) return false;
-
-    const pieces = [];
-    for (let i = 0; i < count; i++) {
-      pieces.push({ x: x0 + i * (ledgeW + gap), w: ledgeW, top });
-    }
-    if (useMover && count >= 2) {
-      // Middle or second piece becomes a short horizontal high-road mover.
-      const idx = count === 3 ? 1 : 1;
-      const p = pieces[idx];
-      movingPlatforms.push({
-        x: p.x + p.w / 2,
-        y: top + MOVER_HALF,
-        w: p.w,
-        dx: 18,
-        dy: 0,
-        speed: 0.7 + rand() * 0.2,
-        phase: rand() * Math.PI * 2,
-        role: "highroad",
-      });
-      pieces.splice(idx, 1);
-    }
-    for (const p of pieces) {
-      platforms.push({ x: p.x, y: p.top + 13, w: p.w, tier: "ledge", top: p.top, role: "highroad" });
-    }
-    reserve(x0, x0 + total);
-    return true;
-  }
-
-  // Spend leftover movers as high-road links, then add static high roads on later combat stretches.
-  for (const s of highRoadHosts) {
-    if (movingWanted <= 0) break;
-    if (placeHighRoad(s, true)) movingWanted--;
-  }
-  let roads = 0;
-  for (const s of highRoadHosts) {
-    if (roads >= 2) break;
-    if (placeHighRoad(s, false)) roads++;
-  }
-
-  // If movers are still owed, add another lift on an unused cliff.
-  for (const c of cliffs) {
-    if (movingWanted <= 0) break;
-    if (!c.rising || (c.lower.top - c.upper.top) < 200 || c.lower.w < 300) continue;
-    const w = 124;
-    const gap = 48;
-    const right = c.x - gap;
-    const left = right - w;
-    if (left < c.lower.x + 60) continue;
-    if (!rangeFree(left, right, 40)) continue;
-    const lowTop = c.lower.top - SLAB;
-    const highTop = c.upper.top;
-    movingPlatforms.push({
-      x: (left + right) / 2,
-      y: (lowTop + highTop) / 2 + MOVER_HALF,
-      w, dx: 0, dy: Math.abs(lowTop - highTop) / 2,
-      speed: 0.65 + rand() * 0.2,
-      phase: rand() * Math.PI * 2,
-      role: "lift",
-      lowTop, highTop,
+      cliffX: c.x,
     });
-    reserve(left - 20, c.x + 30);
-    movingWanted--;
+    reserve(left - 24, c.x + 36);
+    usedLiftCliffs.add(c);
   }
 
-  // If a mover is still owed, build another linked high road on a free stretch of a long floor.
-  function placeHighRoadAt(s, x0, useMover) {
-    const floor = s.top;
-    const top = floor - (UNDER + SLAB);
-    const ledgeW = 120;
-    const gap = 124;
-    const count = 2;
-    const total = count * ledgeW + (count - 1) * gap;
-    if (x0 < s.x + 40 || x0 + total > s.x + s.w - 40) return false;
-    if (!rangeFree(x0, x0 + total, 12)) return false;
-    const pieces = [];
-    for (let i = 0; i < count; i++) pieces.push({ x: x0 + i * (ledgeW + gap), w: ledgeW, top });
-    if (useMover) {
-      const p = pieces[1];
-      movingPlatforms.push({
-        x: p.x + p.w / 2,
-        y: top + MOVER_HALF,
-        w: p.w,
-        dx: 18,
-        dy: 0,
-        speed: 0.7 + rand() * 0.2,
-        phase: rand() * Math.PI * 2,
-        role: "highroad",
-      });
-      pieces.splice(1, 1);
-    }
-    for (const p of pieces) {
-      platforms.push({ x: p.x, y: p.top + 13, w: p.w, tier: "ledge", top: p.top, role: "highroad" });
-    }
-    reserve(x0, x0 + total);
-    return true;
+  // 2. Wall-anchored climb steps for any sheer rising cliff that couldn't fit a lift
+  //    (or sheer drops where a player might want to climb back up).
+  for (const c of sheerRising) {
+    if (usedLiftCliffs.has(c)) continue;
+    const w = 136;
+    const right = c.x - 4;
+    const left = right - w;
+    if (left < c.lower.x + 36) continue;
+    if (overlapsPit(left, right, 36)) continue;
+    if (!rangeFree(left, right, 24)) continue;
+    const top = c.upper.top + 112;
+    platforms.push({
+      x: left,
+      y: top + 13,
+      w,
+      tier: "step",
+      top,
+      role: "climb",
+      anchor: "wallRight",
+      supportY: c.lower.top,
+    });
+    reserve(left - 16, c.x + 24);
   }
-  for (const s of highRoadHosts) {
-    if (movingWanted <= 0) break;
-    const total = 120 * 2 + 124;
-    for (let x0 = s.x + 48; x0 + total <= s.x + s.w - 48 && movingWanted > 0; x0 += 40) {
-      if (placeHighRoadAt(s, x0, true)) { movingWanted--; break; }
-    }
+
+  // 3. Purposeful anchored vantage ledges (at most 1-2 per level, only on long open stretches >= 880px)
+  //    so combat has a genuine tactical perch without cluttering the level with floating bars.
+  const maxVantages = spec.length >= 7400 ? 2 : 1;
+  let vantages = 0;
+  const vantageHosts = mergedGround
+    .filter((s) => s.w >= 880 && s.x + s.w > 980 && s.x < playEnd - 300)
+    .sort((a, b) => b.w - a.w);
+  for (const s of vantageHosts) {
+    if (vantages >= maxVantages) break;
+    const leftBound = Math.max(s.x + 160, 880);
+    const rightBound = Math.min(s.x + s.w - 160, playEnd - 180);
+    if (rightBound - leftBound < 260) continue;
+    const w = 176;
+    const x = Math.round((leftBound + rightBound) / 2 - w / 2);
+    if (overlapsPit(x, x + w, 60)) continue;
+    if (!rangeFree(x, x + w, 40)) continue;
+    const top = s.top - (UNDER + SLAB);
+    platforms.push({
+      x,
+      y: top + 13,
+      w,
+      tier: "ledge",
+      top,
+      role: "vantage",
+      anchor: act === 4 ? "chains" : (act === 2 ? "stalactite" : "pillars"),
+      supportY: s.top,
+    });
+    reserve(x - 32, x + w + 32);
+    vantages++;
   }
 
   // Checkpoints on solid ground, preferring mid/high plateaus so progress saves after climbs.
@@ -881,8 +773,9 @@ export function buildLevelData(id) {
     const arenaStart = playEnd;
     // Boss-arena side ledges: high enough to walk under, and clear of the boss spawn on the right.
     const bossTop = LOW - 170;
-    platforms.push({ x: arenaStart + 150, y: bossTop + 13, w: 170, tier: "ledge", top: bossTop, role: "boss" });
-    platforms.push({ x: arenaStart + 500, y: bossTop + 13, w: 170, tier: "ledge", top: bossTop, role: "boss" });
+    const bossAnchor = act === 4 ? "chains" : (act === 2 ? "stalactite" : "pillars");
+    platforms.push({ x: arenaStart + 150, y: bossTop + 13, w: 170, tier: "ledge", top: bossTop, role: "boss", anchor: bossAnchor, supportY: LOW });
+    platforms.push({ x: arenaStart + 500, y: bossTop + 13, w: 170, tier: "ledge", top: bossTop, role: "boss", anchor: bossAnchor, supportY: LOW });
   }
 
   // Weapon Altars / Crates placed in select levels so players discover new weapons & upgrades
@@ -1014,6 +907,59 @@ export function buildLevelData(id) {
     if (gap > 8) pools.push({ x: a.x + a.w, w: gap, kind: levelLook.pool || "lava" });
   }
 
+  // Strange alien flora along the ground (background + sparse low foreground so Zaryn walks behind them).
+  // Kept clear of hole lips, spikes, checkpoints, weapon altars, lifts, and boss arenas.
+  const plants = [];
+  {
+    const plantRand = makeRng(id * 6271 + 409);
+    const plantLimit = spec.boss ? playEnd - 90 : spec.length - 220;
+    const nearHazard = (x) =>
+      pits.some((pit) => x > pit.l - 90 && x < pit.r + 90) ||
+      spikes.some((sp) => Math.abs(sp.x - x) < 82) ||
+      checkpoints.some((c) => Math.abs(c.x - x) < 80) ||
+      weaponAltars.some((a) => Math.abs(a.x - x) < 80) ||
+      movingPlatforms.some((mp) => { const sw = sweepRect(mp); return x > sw.l - 42 && x < sw.r + 42; });
+
+    for (const s of mergedGround) {
+      const startX = Math.max(s.x + 70, 170);
+      const endX = Math.min(s.x + s.w - 70, plantLimit);
+      if (endX - startX < 90) continue;
+
+      // Background flora (depth behind Zaryn & enemies)
+      for (let x = startX + Math.floor(plantRand() * 80); x < endX; x += Math.floor(155 + plantRand() * 115)) {
+        if (nearHazard(x)) continue;
+        plants.push({
+          x: Math.round(x),
+          y: s.top,
+          act,
+          variant: Math.floor(plantRand() * 3),
+          layer: "bg",
+          scale: +(0.78 + plantRand() * 0.42).toFixed(2),
+          flip: plantRand() < 0.5,
+          phase: +(plantRand() * Math.PI * 2).toFixed(3),
+          speed: +(0.82 + plantRand() * 0.48).toFixed(3),
+        });
+      }
+
+      // Foreground flora (depth above Zaryn & enemies, low and sparse so legs pass behind)
+      for (let x = startX + Math.floor(40 + plantRand() * 120); x < endX; x += Math.floor(235 + plantRand() * 155)) {
+        if (nearHazard(x)) continue;
+        plants.push({
+          x: Math.round(x),
+          y: s.top + 3,
+          act,
+          variant: Math.floor(plantRand() * 3),
+          layer: "fg",
+          scale: +(0.68 + plantRand() * 0.24).toFixed(2),
+          flip: plantRand() < 0.5,
+          phase: +(plantRand() * Math.PI * 2).toFixed(3),
+          speed: +(0.85 + plantRand() * 0.45).toFixed(3),
+        });
+      }
+    }
+    plants.sort((a, b) => a.x - b.x);
+  }
+
   return {
     ...spec,
     actInfo: ACTS[spec.act],
@@ -1022,6 +968,7 @@ export function buildLevelData(id) {
     decor,
     pools,
     torches,
+    plants,
     groundY: GROUND_Y,
     tierTops: TIER_TOP,
     arenaStart: playEnd,
