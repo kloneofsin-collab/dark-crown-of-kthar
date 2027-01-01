@@ -196,6 +196,40 @@ for (let id = 1; id <= 25; id++) {
     }
   });
 
+  // Checkpoints, the initial spawn and boss-arena respawns must stand on solid ground,
+  // with the player's full width clear of holes, cliff edges and spikes.
+  if (!d.checkpoints.length) issues.push("level has no checkpoints");
+  const respawns = [
+    { name: "initial spawn", x: 160, y: d.groundY },
+    ...d.checkpoints.map((cp, i) => ({ name: "checkpoint #" + (i + 1), x: cp.x, y: cp.y })),
+  ];
+  if (d.boss) respawns.push({ name: "boss respawn", x: d.arenaStart + 80, y: null });
+  for (const cp of respawns) {
+    if (!Number.isFinite(cp.x) || (cp.y !== null && !Number.isFinite(cp.y))) {
+      issues.push(cp.name + " has invalid coordinates");
+      continue;
+    }
+    const seg = d.groundSegments.find((g) => cp.x - 36 >= g.x && cp.x + 36 <= g.x + g.w);
+    if (!seg) {
+      issues.push(cp.name + " at x=" + cp.x + " is not on solid ground clear of holes and edges");
+      continue;
+    }
+    const top = seg.top ?? d.groundY;
+    if (cp.y !== null && Math.abs(cp.y - top) > 0.5) {
+      issues.push(cp.name + " at x=" + cp.x + " y=" + cp.y + " does not match ground top " + top);
+    }
+    for (const pit of pits) {
+      if (cp.x + 36 > pit.l && cp.x - 36 < pit.r) {
+        issues.push(cp.name + " at x=" + cp.x + " overlaps or is too close to hole [" + pit.l + "," + pit.r + "]");
+      }
+    }
+    for (const sp of d.spikes) {
+      if (Math.abs(sp.y - top) < 150 && Math.abs(sp.x - cp.x) < (sp.w || 72) / 2 + 56) {
+        issues.push(cp.name + " at x=" + cp.x + " is too close to spikes at x=" + sp.x);
+      }
+    }
+  }
+
   const reach = reachable(d);
   if (!reach.ok) issues.push(`start-to-finish reachability failed toward x=${Math.round(reach.goalX || 0)}`);
   const missedPlatforms = (reach.missed || []).filter((s) => s.kind !== "ground");
